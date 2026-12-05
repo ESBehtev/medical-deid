@@ -31,6 +31,16 @@ make setup
 
 На validation B0 дал строгие precision 84,30%, recall 19,35%, F1 31,47% для `PERSON`, `PHONE` и `EMAIL`. Другие классы Meddies и итоговый семиклассовый тест в этот замер не входят.
 
+### Разбор ошибок и дообучение H1
+
+```bash
+.venv/bin/python -m modeling.error_analysis --report artifacts/meddies/b1-validation.json --input artifacts/meddies/prepared/validation.jsonl
+.venv/bin/python -m modeling.train --input artifacts/meddies/prepared/train.jsonl --output artifacts/meddies/h1-seed42 --seed 42 --epochs 1 --limit 800
+.venv/bin/python -m modeling.meddies evaluate --input artifacts/meddies/prepared/validation.jsonl --output artifacts/meddies/h1-validation.json --model artifacts/meddies/h1-seed42
+```
+
+Для H1 берём 800 записей из train после перемешивания с seed 42. Если ФИО не совпадает с границами токенов, начинается или заканчивается пробельным токеном либо пересекается с другим ФИО, запись пропускается и учитывается в `experiment.json`. Обновляются только компоненты `tok2vec` и `ner`. Разбор ошибок выводит счётчики по типам документов и классам, без текста. Обучение и оценка работают без сети после установки окружения и подготовки данных.
+
 ## Проверка OCR на русских страницах
 
 Используется [ru-ocr-benchmark-hard](https://huggingface.co/datasets/metrika-labs/ru-ocr-benchmark-hard), конфигурация `pages`, набор `test` (Apache-2.0). Скрипт считает micro-CER: число посимвольных правок, делённое на длину эталонного текста. Перед сравнением нормализуются Unicode и пробелы, регистр и пунктуация сохраняются. Результат показывает качество распознавания страниц. Для оценки скрытия персональных данных нужен отдельный меднабор с разметкой сущностей.
