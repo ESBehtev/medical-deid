@@ -1,0 +1,193 @@
+import json
+import logging
+import os
+import shutil
+import subprocess
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from threading import Lock
+from typing import Annotated
+from uuid import uuid4
+
+from fastapi import FastAPI, File, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from backend.extract import ExtractionError, extract
+from modeling.baseline import detect, redact
+from modeling.clinical_rules import extra_entities
+
+MAX_FILE = 10 * 1024 * 1024
+MAX_REQUEST = MAX_FILE + 64 * 1024
+FORMATS = {".txt", ".pdf", ".png", ".jpg", ".jpeg"}
+PIPELINE = "0.1.0"
+LOGGER = logging.getLogger("uvicorn.error")
+
+
+class Span(BaseModel):
+    start: int
+    end: int
+    type: str
+
+
+class Result(BaseModel):
+    request_id: str
+    status: str
+    extracted_text: str
+    anonymized_text: str
+    entities: list[Span]
+    warnings: list[str]
+    model_version: str
+    pipeline_version: str
+    processing_ms: int
+
+
+class BodyLimit:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] != "/api/v1/anonymize":
+            await self.app(scope, receive, send)
+            return
+        read = 0
+
+        async def limited_receive():
+            nonlocal read
+            message = await receive()
+            read += len(message.get("body", b""))
+            if read > MAX_REQUEST:
+                # HTTPException passes through Starlette's multipart parser.
+                raise StarletteHTTPException(413)
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
+def failure(request, status, code):
+    request_id = getattr(request.state, "request_id", None) or uuid4().hex
+    LOGGER.info(json.dumps({"request_id": request_id, "status": status, "code": code}))
+    return JSONResponse(
+        {"request_id": request_id, "code": code},
+        status_code=status,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def has_russian_ocr(tessdata):
+    if not shutil.which("tesseract"):
+        return False
+    command = ["tesseract", "--list-langs"]
+    if tessdata:
+        command.extend(["--tessdata-dir", tessdata])
+    try:
+        result = subprocess.check_output(
+            command, text=True, timeout=5, stderr=subprocess.DEVNULL
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "rus" in result.splitlines()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    path = os.getenv("DEID_MODEL", "")
+    app.state.tessdata = os.getenv("DEID_TESSDATA")
+    app.state.ocr_ready = has_russian_ocr(app.state.tessdata)
+    app.state.detector, app.state.version = detect, "B0"
+    app.state.detector_lock = Lock()
+    if path:
+        from modeling.ner import load_detector
+
+        app.state.detector, meta = load_detector(path)
+        app.state.version = f"{Path(path).name}:{meta['version']}"
+    yield
+
+
+app = FastAPI(title="Medical De-identification", version=PIPELINE, lifespan=lifespan)
+app.add_middleware(BodyLimit)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, _):
+    return failure(request, 422, "invalid_request")
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request, exc):
+    codes = {
+        400: "invalid_multipart",
+        413: "upload_too_large",
+        404: "not_found",
+        405: "method_not_allowed",
+    }
+    return failure(request, exc.status_code, codes.get(exc.status_code, "http_error"))
+
+
+@app.get("/healthz")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/readyz")
+def ready(response: Response):
+    if not app.state.ocr_ready:
+        response.status_code = 503
+    return {
+        "status": "ready" if app.state.ocr_ready else "degraded",
+        "model": app.state.version,
+        "ocr": app.state.ocr_ready,
+    }
+
+
+@app.post("/api/v1/anonymize", response_model=Result)
+def anonymize(
+    request: Request, response: Response, file: Annotated[UploadFile, File()]
+):
+    request.state.request_id = uuid4().hex
+    started = time.monotonic()
+    kind = Path(file.filename or "").suffix.lower()
+    if kind not in FORMATS:
+        return failure(request, 415, "unsupported_format")
+    payload = file.file.read(MAX_FILE + 1)
+    if len(payload) > MAX_FILE:
+        return failure(request, 413, "upload_too_large")
+    try:
+        text, used_ocr = extract(payload, kind, app.state.tessdata)
+        with app.state.detector_lock:
+            entities = sorted(set(app.state.detector(text)) | extra_entities(text))
+    except ExtractionError as exc:
+        return failure(request, exc.status, exc.code)
+    warnings = ["manual_review_required"]
+    if used_ocr:
+        warnings.append("ocr_may_miss_text")
+    duration = round((time.monotonic() - started) * 1000)
+    LOGGER.info(
+        json.dumps(
+            {
+                "request_id": request.state.request_id,
+                "format": kind,
+                "size": len(payload),
+                "ocr": used_ocr,
+                "processing_ms": duration,
+                "entities": len(entities),
+                "status": 200,
+                "pipeline": PIPELINE,
+            }
+        )
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return Result(
+        request_id=request.state.request_id,
+        status="ok",
+        extracted_text=text,
+        anonymized_text=redact(text, entities),
+        entities=[Span(start=s.start, end=s.end, type=s.type) for s in entities],
+        warnings=warnings,
+        model_version=app.state.version,
+        pipeline_version=PIPELINE,
+        processing_ms=duration,
+    )

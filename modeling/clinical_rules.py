@@ -1,0 +1,23 @@
+"""Context rules for explicit labels seen in document forms."""
+
+import re
+
+from modeling.baseline import Entity
+
+FIELDS = {
+    "BIRTH_DATE": r"(?:родил(?:ся|ась)|дата[ \t]+рождения[ \t]+пациента)[ \t]*:?[ \t]*(\d{1,2}[./-]\d{1,2}[./-]\d{4})",
+    "PASSPORT": r"(?:документ[ \t]+пациента|серия[ \t]+и[ \t]+номер[ \t]+паспорта)[ \t]*[:№]?[ \t]*(\d{2}[ \t]?\d{2}[ \t-]*\d{6})",
+    "OMS": r"(?:номер[ \t]+медицинского[ \t]+полиса|страховой[ \t]+полис)[ \t]*[:№]?[ \t]*(\d{4}(?:[ \t-]?\d{4}){3})",
+}
+PATTERNS = {
+    label: re.compile(rf"\b{rule}(?!\d)", re.IGNORECASE)
+    for label, rule in FIELDS.items()
+}
+
+
+def extra_entities(text):
+    return {
+        Entity(*match.span(1), label)
+        for label, pattern in PATTERNS.items()
+        for match in pattern.finditer(text)
+    }
