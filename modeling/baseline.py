@@ -49,5 +49,5 @@ def merge(entities: list[Entity]) -> list[Entity]:
 
 def redact(text: str, entities: list[Entity]) -> str:
     for entity in reversed(merge(entities)):
-        text = f"{text[:entity.start]}[{entity.type}]{text[entity.end:]}"
+        text = f"{text[: entity.start]}[{entity.type}]{text[entity.end :]}"
     return text

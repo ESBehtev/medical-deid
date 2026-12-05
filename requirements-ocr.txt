@@ -1,2 +1,0 @@
-pyarrow==21.0.0
-rapidfuzz==3.14.3

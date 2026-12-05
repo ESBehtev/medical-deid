@@ -5,6 +5,9 @@ __pycache__/
 *.py[cod]
 private/
 artifacts/
+.coverage
+coverage.xml
+.ruff_cache/
 
 # Локальная документация проекта и инструкции для Codex
 AGENTS.md

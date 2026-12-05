@@ -27,7 +27,7 @@ def image_bytes(image: dict, cache: Path, download: bool) -> bytes:
     path = image["path"]
     if not path.startswith(prefix):
         raise ValueError(f"Unexpected image path: {path}")
-    revision, relative = path[len(prefix):].split("/", 1)
+    revision, relative = path[len(prefix) :].split("/", 1)
     if not relative.startswith("pages/images/"):
         raise ValueError(f"Unexpected page path: {relative}")
     target = cache / f"{revision}-{Path(relative).name}"
@@ -45,8 +45,12 @@ def image_bytes(image: dict, cache: Path, download: bool) -> bytes:
 def run(args: argparse.Namespace) -> dict:
     corpus = ParquetFile(args.dataset)
     if not {"image", "text", "variant"} <= set(corpus.schema_arrow.names):
-        raise ValueError(f"Expected image, text and variant, got {corpus.schema_arrow.names}")
-    version = subprocess.check_output(["tesseract", "--version"], text=True).splitlines()[0]
+        raise ValueError(
+            f"Expected image, text and variant, got {corpus.schema_arrow.names}"
+        )
+    version = subprocess.check_output(
+        ["tesseract", "--version"], text=True
+    ).splitlines()[0]
     started = time.monotonic()
     stats = {}
     cache = args.dataset.parent / "images"
@@ -60,19 +64,37 @@ def run(args: argparse.Namespace) -> dict:
             image_path.write_bytes(payload)
             result = subprocess.run(
                 [
-                    "tesseract", str(image_path), "stdout", "--tessdata-dir",
-                    str(args.tessdata), "-l", "rus", "--psm", str(args.psm),
+                    "tesseract",
+                    str(image_path),
+                    "stdout",
+                    "--tessdata-dir",
+                    str(args.tessdata),
+                    "-l",
+                    "rus",
+                    "--psm",
+                    str(args.psm),
                 ],
-                capture_output=True, text=True, check=True, timeout=60,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=60,
                 env={**os.environ, "OMP_THREAD_LIMIT": "1"},
             )
         reference = normalize(record["text"])
-        return record["variant"], Levenshtein.distance(reference, normalize(result.stdout)), len(reference)
+        return (
+            record["variant"],
+            Levenshtein.distance(reference, normalize(result.stdout)),
+            len(reference),
+        )
 
     records = corpus.read(columns=["image", "text", "variant"]).to_pylist()
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
-        for variant, edits, length in executor.map(score, records[:args.limit or None]):
-            totals = stats.setdefault(variant, {"pages": 0, "edits": 0, "reference_characters": 0})
+        for variant, edits, length in executor.map(
+            score, records[: args.limit or None]
+        ):
+            totals = stats.setdefault(
+                variant, {"pages": 0, "edits": 0, "reference_characters": 0}
+            )
             totals["pages"] += 1
             totals["edits"] += edits
             totals["reference_characters"] += length
@@ -104,10 +126,14 @@ def run(args: argparse.Namespace) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=Path, default=Path("artifacts/ocr/pages.parquet"))
+    parser.add_argument(
+        "--dataset", type=Path, default=Path("artifacts/ocr/pages.parquet")
+    )
     parser.add_argument("--tessdata", type=Path, default=Path("artifacts/ocr/tessdata"))
     parser.add_argument("--psm", type=int, default=3)
-    parser.add_argument("--limit", type=int, default=0, help="Number of pages; 0 means all")
+    parser.add_argument(
+        "--limit", type=int, default=0, help="Number of pages; 0 means all"
+    )
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--download-images", action="store_true")
     args = parser.parse_args()
