@@ -24,9 +24,10 @@ make setup
 .venv/bin/python -m modeling.meddies download --source artifacts/meddies/russian.parquet
 .venv/bin/python -m modeling.meddies prepare --source artifacts/meddies/russian.parquet --output artifacts/meddies/prepared
 .venv/bin/python -m modeling.meddies evaluate --input artifacts/meddies/prepared/validation.jsonl --output artifacts/meddies/b0-validation.json
+.venv/bin/python -m modeling.meddies evaluate --input artifacts/meddies/prepared/validation.jsonl --output artifacts/meddies/b1-validation.json --model ru_core_news_sm
 ```
 
-Для `prepare` и `evaluate` сеть не нужна. Пути передаются параметрами, поэтому в контейнере входные данные можно подключить только для чтения, а отчёт записывать в отдельный том. В Git хранится код. Исходные и подготовленные данные остаются в `artifacts/`.
+Для `prepare` и `evaluate` сеть не нужна после установки зависимостей. Для B1 `make setup` устанавливает spaCy и `ru_core_news_sm` из lock-файла. Можно передать путь к локальной модели через `--model`. В контейнере входные данные можно подключить только для чтения, а отчёт записывать в отдельный том. Исходные и подготовленные данные остаются в `artifacts/`.
 
 На validation B0 дал строгие precision 84,30%, recall 19,35%, F1 31,47% для `PERSON`, `PHONE` и `EMAIL`. Другие классы Meddies и итоговый семиклассовый тест в этот замер не входят.
 
