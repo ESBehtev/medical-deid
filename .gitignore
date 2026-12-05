@@ -1,0 +1,13 @@
+.DS_Store
+.env
+.venv/
+__pycache__/
+*.py[cod]
+private/
+artifacts/
+
+# Локальная документация проекта и инструкции для Codex
+AGENTS.md
+/docs/architecture.md
+/docs/checklist.md
+/docs/ML_Design_Doc.md
