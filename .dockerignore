@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+.venv
+artifacts
+docs
+private
+tests
+**/AGENTS.md
+**/__pycache__
+**/*.py[cod]
+.coverage
+coverage.xml
+.ruff_cache
+.DS_Store

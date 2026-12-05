@@ -11,6 +11,31 @@ make evaluate
 
 Для разработки нужен Python 3.12 и uv. `make setup` создаёт окружение по `uv.lock`. `make check` запускает Ruff, тесты и покрытие текстового B0. OCR-бенчмарк проверяется отдельно на изображениях. Правила работы с ветками описаны в [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Запуск в Docker
+
+```bash
+docker compose up --build -d --wait
+docker compose ps
+```
+
+Открой `http://127.0.0.1:8501`. Streamlit работает в отдельном контейнере и обращается к FastAPI по `http://api:8000`. У API русский Tesseract уже в образе. Контейнер запускается с правилами B0 и дополнительными контекстными правилами. Экспериментальная NER проверяется отдельно. На Mac публикуется только порт интерфейса. Если он занят, задай `DEID_UI_PORT=8502` в локальном `.env`.
+
+```bash
+docker compose logs -f
+docker compose down
+```
+
+Чтобы проверить передачу запроса, вставь в интерфейс вымышленный текст `Пациент: Учебнов Павел. Почта: ui@example.test` и нажми «Обезличить». В результате появятся `[PERSON]` и `[EMAIL]`. Для проверки OCR вставь скриншот учебного бланка.
+
+Проверка изнутри сети Compose, если уже сгенерирован учебный PDF:
+
+```bash
+docker compose cp infra/smoke.py frontend:/tmp/smoke.py
+docker compose exec -T frontend python /tmp/smoke.py --pdf-stdin < artifacts/clinical/scans/clinical-001.pdf
+```
+
+Датасеты, модели, `.env` и локальные инструкции исключены из контекста сборки. Тома для работы стека не нужны.
+
 ## Локальный API
 
 ```bash
