@@ -36,6 +36,19 @@ docker compose exec -T frontend python /tmp/smoke.py --pdf-stdin < artifacts/cli
 
 Датасеты, модели, `.env` и локальные инструкции исключены из контекста сборки. Тома для работы стека не нужны.
 
+### Запуск с экспериментальным H1
+
+После локального обучения H1 укажи каталог модели (по умолчанию `artifacts/meddies/h1-seed44`). При другом расположении задай `DEID_H1_DIR`. Compose подключит каталог только для чтения. Дополнительный слой образа устанавливает spaCy, сама модель остаётся на Mac.
+
+```bash
+docker compose -f compose.yaml -f compose.h1.yaml up --build -d --wait --wait-timeout 120
+docker compose -f compose.yaml -f compose.h1.yaml exec -T frontend python -c 'import httpx; print(httpx.get("http://api:8000/readyz").raise_for_status().json())'
+```
+
+В интерфейсе можно сравнить результат на вымышленном тексте без подписи «Пациент», например `Александр Пушкин посетил Москву.`. Версия использованной модели отображается рядом с результатом. H1 экспериментальный, ручная проверка обязательна в обоих режимах.
+
+Для возврата к B0 запусти обычный `docker compose up --build -d --wait`. Для остановки H1 используй те же два файла с командой `down`.
+
 ## Локальный API
 
 ```bash
