@@ -278,3 +278,41 @@ docker compose -f compose.yaml -f compose.h1.yaml up -d --wait
 
 Публикация подтверждает воспроизводимость артефакта и его загрузку.
 Решение о достижении целей качества принимается по результатам оценки.
+
+### Локальный Kubernetes на Mac M1
+
+Используется отдельный kind-кластер `medical-deid` в Docker.
+Для первого запуска нужны Docker Desktop, kubectl и kind для ARM64:
+
+```bash
+mkdir -p artifacts/tooling
+curl -fL https://kind.sigs.k8s.io/dl/v0.33.0/kind-darwin-arm64 -o artifacts/tooling/kind
+chmod +x artifacts/tooling/kind
+./artifacts/tooling/kind create cluster --config infra/k8s/kind.yaml --name medical-deid --kubeconfig artifacts/tooling/kubeconfig --wait 120s
+make artifacts-pull
+make k8s-build
+make k8s-up
+make k8s-status
+make k8s-ui
+```
+
+Интерфейс доступен на http://127.0.0.1:8502, пока работает port-forward.
+API доступен frontend внутри кластера по `http://api:8000`.
+Настройки вынесены в ConfigMap. Секреты этому локальному запуску не требуются.
+Kubeconfig хранится в игнорируемом каталоге артефактов.
+
+В образ API включаются выбранный выпуск H1 и веса PP-OCR.
+Версию можно задать перед сборкой через `DEID_RELEASE`; по умолчанию
+`h1-20261206`. Проверка SHA-256 выпуска выполняется перед сборкой
+и при загрузке API. Для обоих сервисов заданы requests/limits,
+startup/readiness/liveness probes. Один экземпляр каждого сервиса
+рассчитан на локальную учебную нагрузку.
+
+```bash
+kubectl --kubeconfig artifacts/tooling/kubeconfig -n medical-deid logs deployment/api
+make k8s-down
+./artifacts/tooling/kind delete cluster --name medical-deid --kubeconfig artifacts/tooling/kubeconfig
+```
+
+`k8s-down` удаляет приложение из этого кластера.
+Последняя команда удаляет сам учебный кластер.
