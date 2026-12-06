@@ -104,8 +104,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--track", action="store_true", help="Log the run to MLflow")
     args = parser.parse_args()
-    run(args.config, args.output)
+    if args.track:
+        from modeling.tracking import tracked_run
+
+        tracked_run(args.config, args.output)
+    else:
+        run(args.config, args.output)
 
 
 if __name__ == "__main__":

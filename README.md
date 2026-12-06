@@ -233,3 +233,21 @@ GitHub хранит файлы версий; доступ к самим арте
 
 После изменения данных или моделей выполните `.venv/bin/dvc commit versions/<имя>.dvc`,
 затем `.venv/bin/dvc push` и закоммитьте обновлённый файл версии.
+
+### MLflow
+
+`make experiment` записывает прогон в локальный MLflow. Сохраняются параметры
+обучения, версии данных, Git commit, общие и поклассовые метрики validation,
+потери по эпохам, модель и логи. Файл `mlflow.json` в каталоге прогона
+содержит его идентификатор. При ошибке прогон получает статус Failed.
+
+```bash
+make experiment PYTHON=.venv/bin/python EXPERIMENT_OUTPUT=artifacts/experiments/h1-tracked
+make mlflow-ui
+```
+
+Открой http://127.0.0.1:5001, эксперимент `medical-deid`.
+Для остановки интерфейса нажми Ctrl+C. База и артефакты лежат в
+`artifacts/mlflow/`. Адрес хранилища и имя эксперимента можно задать
+переменными `MLFLOW_TRACKING_URI` и `MLFLOW_EXPERIMENT_NAME`.
+Запуск без трекинга доступен через `EXPERIMENT_FLAGS=`.
