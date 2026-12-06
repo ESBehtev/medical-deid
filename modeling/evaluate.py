@@ -11,17 +11,29 @@ def ratio(numerator, denominator):
     return numerator / denominator if denominator else None
 
 
-def evaluate():
-    totals = Counter()
-    categories = {}
-    errors = []
+def example_records():
     for case, (text, labels) in enumerate(EXAMPLES, 1):
         gold = set()
         for label, value in labels:
             assert text.count(value) == 1, (case, label)
             start = text.index(value)
             gold.add(Entity(start, start + len(value), label))
-        predicted = set(detect(text))
+        yield case, text, gold
+
+
+def evaluate(records=None, target_types=None):
+    totals = Counter()
+    categories = {}
+    errors = []
+    if records is None:
+        records = example_records()
+    for case, text, gold in records:
+        totals["documents"] += 1
+        predicted = {
+            span
+            for span in detect(text)
+            if target_types is None or span.type in target_types
+        }
         masked = {
             i for span in merge(list(predicted)) for i in range(span.start, span.end)
         }
@@ -55,7 +67,7 @@ def evaluate():
         }
 
     return {
-        "documents": len(EXAMPLES),
+        "documents": totals["documents"],
         "strict_micro": scores(totals),
         "per_category": {
             label: scores(counts) for label, counts in sorted(categories.items())

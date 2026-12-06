@@ -5,6 +5,12 @@ from modeling.evaluate import evaluate
 
 
 class BaselineTests(unittest.TestCase):
+    def test_scoped_evaluation_ignores_outside_types(self):
+        text = "Почта: demo@example.test"
+        result = evaluate([("case", text, set())], {"PERSON"})
+        self.assertEqual(result["documents"], 1)
+        self.assertEqual(result["strict_micro"]["fp"], 0)
+
     def test_offsets_and_replacement(self):
         text = "Пациент: Тестов Иван. Лечение продолжается."
         spans = detect(text)

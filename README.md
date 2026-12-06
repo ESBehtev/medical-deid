@@ -15,6 +15,21 @@ make evaluate
 
 На пяти примерах для разработки B0 правильно обнаружил 8 из 9 сущностей, лишних находок не было. Пропущено ФИО в косвенном падеже в свободном тексте без подписи поля. Этот пример оставлен для сравнения с NER. Маленький набор проверяет запуск и расчёт метрик. Для приёмки нужен отдельный размеченный тестовый набор.
 
+## Текстовый бенчмарк Meddies
+
+Русская часть [Meddies PII v2](https://huggingface.co/datasets/Meddies/meddies-pii-v2), CC BY-NC 4.0. Импорт закреплён на ревизии и проверяет контрольную сумму исходного файла. Подготовка проверяет границы аннотаций, отбрасывает повреждённые записи и делит типы документов между train и validation. Это проверка переноса на другие форматы, а не случайная выборка. В validation попали два типа: HL7 и журналы портала пациента.
+
+```bash
+make setup
+.venv/bin/python -m modeling.meddies download --source artifacts/meddies/russian.parquet
+.venv/bin/python -m modeling.meddies prepare --source artifacts/meddies/russian.parquet --output artifacts/meddies/prepared
+.venv/bin/python -m modeling.meddies evaluate --input artifacts/meddies/prepared/validation.jsonl --output artifacts/meddies/b0-validation.json
+```
+
+Для `prepare` и `evaluate` сеть не нужна. Пути передаются параметрами, поэтому в контейнере входные данные можно подключить только для чтения, а отчёт записывать в отдельный том. В Git хранится код. Исходные и подготовленные данные остаются в `artifacts/`.
+
+На validation B0 дал строгие precision 84,30%, recall 19,35%, F1 31,47% для `PERSON`, `PHONE` и `EMAIL`. Другие классы Meddies и итоговый семиклассовый тест в этот замер не входят.
+
 ## Проверка OCR на русских страницах
 
 Используется [ru-ocr-benchmark-hard](https://huggingface.co/datasets/metrika-labs/ru-ocr-benchmark-hard), конфигурация `pages`, набор `test` (Apache-2.0). Скрипт считает micro-CER: число посимвольных правок, делённое на длину эталонного текста. Перед сравнением нормализуются Unicode и пробелы, регистр и пунктуация сохраняются. Результат показывает качество распознавания страниц. Для оценки скрытия персональных данных нужен отдельный меднабор с разметкой сущностей.
