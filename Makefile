@@ -62,3 +62,12 @@ k8s-ui:
 	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/frontend 8502:8501 --address 127.0.0.1
 k8s-down:
 	kubectl --kubeconfig $(KUBECONFIG_LOCAL) delete namespace medical-deid
+
+.PHONY: delivery-init deploy rollback
+delivery-init:
+	./artifacts/tooling/terraform -chdir=infra/terraform init
+	.venv/bin/python -m infra.delivery adopt
+deploy:
+	.venv/bin/python -m infra.delivery deploy
+rollback:
+	.venv/bin/python -m infra.delivery rollback
