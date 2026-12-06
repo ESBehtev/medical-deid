@@ -21,3 +21,8 @@ def extra_entities(text):
         for label, pattern in PATTERNS.items()
         for match in pattern.finditer(text)
     }
+
+
+def detect_clinical(text, detector):
+    """Apply the configured detector and the serving context rules."""
+    return sorted(set(detector(text)) | extra_entities(text))
