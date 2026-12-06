@@ -1,0 +1,7 @@
+outs:
+- md5: 169d672b3bf07ddd880a6e9bf2ffdb10.dir
+  size: 38687543
+  nfiles: 3
+  hash: md5
+  path: artifacts/meddies/prepared
+wdir: ..

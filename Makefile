@@ -32,3 +32,9 @@ EXPERIMENT_CONFIG ?= configs/experiments/h1.toml
 EXPERIMENT_OUTPUT ?= artifacts/experiments/h1-seed42
 experiment:
 	$(PYTHON) -m modeling.experiment --config $(EXPERIMENT_CONFIG) --output $(EXPERIMENT_OUTPUT)
+
+.PHONY: artifacts-pull artifacts-status
+artifacts-pull:
+	$(UV) run --locked --inexact dvc pull
+artifacts-status:
+	$(UV) run --locked --inexact dvc status
