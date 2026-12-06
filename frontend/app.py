@@ -39,10 +39,11 @@ def pasted_upload(payload):
     return name, raw
 
 
-def request_anonymization(upload):
+def request_anonymization(upload, ocr_engine="tesseract"):
     response = httpx.post(
         f"{API_URL}/api/v1/anonymize",
         files={"file": upload},
+        params={"ocr_engine": ocr_engine},
         timeout=httpx.Timeout(45, connect=3),
     )
     if response.is_error:
@@ -66,6 +67,14 @@ def main():
         st.session_state.nonce = nonce
         st.rerun()
 
+    ocr_engine = st.selectbox(
+        "Распознавание сканов",
+        ["tesseract", "ppocr"],
+        format_func=lambda value: {
+            "tesseract": "Tesseract",
+            "ppocr": "PP-OCRv6 — кириллица",
+        }[value],
+    )
     mode = st.radio("Источник", ["Файл", "Буфер обмена"], horizontal=True)
     nonce = st.session_state.get("nonce", 0)
     upload = None
@@ -101,7 +110,7 @@ def main():
 
     source_id = None
     if upload is not None:
-        source_id = (mode, upload[0], hashlib.sha256(upload[1]).hexdigest())
+        source_id = (mode, ocr_engine, upload[0], hashlib.sha256(upload[1]).hexdigest())
     if source_id != st.session_state.get("source_id"):
         st.session_state.source_id = source_id
         st.session_state.pop("result", None)
@@ -114,7 +123,7 @@ def main():
         st.session_state.pop("confirmed", None)
         with st.spinner("Обрабатываю документ…"):
             try:
-                data = request_anonymization(upload)
+                data = request_anonymization(upload, ocr_engine)
             except httpx.RequestError:
                 st.error(
                     "API недоступен или не успел ответить. Проверь, что сервер запущен."

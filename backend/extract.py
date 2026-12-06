@@ -29,10 +29,14 @@ def check_pixels(width, height):
         raise ExtractionError(422, "image_too_large")
 
 
-def recognize(image, tessdata_dir, deadline):
+def recognize(image, tessdata_dir, deadline, ocr_engine="tesseract"):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise ExtractionError(504, "ocr_timeout")
+    if ocr_engine == "ppocr":
+        from backend.rapid_ocr import recognize_rapid
+
+        return recognize_rapid(image, remaining)
     png = io.BytesIO()
     ImageOps.exif_transpose(image).convert("RGB").save(png, format="PNG")
     cmd = ["tesseract", "stdin", "stdout", "-l", "rus", "--psm", "3"]
@@ -54,7 +58,7 @@ def recognize(image, tessdata_dir, deadline):
     return process.stdout.decode("utf-8").strip()
 
 
-def extract_pdf(payload, tessdata_dir, deadline):
+def extract_pdf(payload, tessdata_dir, deadline, ocr_engine="tesseract"):
     pages = []
     used_ocr = False
     # PDFium calls must be serialized. Run OCR outside the PDFium lock.
@@ -89,14 +93,14 @@ def extract_pdf(payload, tessdata_dir, deadline):
             texts.append(page)
         else:
             used_ocr = True
-            text = recognize(page, tessdata_dir, deadline)
+            text = recognize(page, tessdata_dir, deadline, ocr_engine)
             if not text:
                 raise ExtractionError(422, "empty_pdf_page")
             texts.append(text)
     return "\n\n".join(texts), used_ocr
 
 
-def extract(payload, kind, tessdata_dir=None, timeout=30):
+def extract(payload, kind, tessdata_dir=None, timeout=30, ocr_engine="tesseract"):
     deadline = time.monotonic() + timeout
     warnings = []
     try:
@@ -106,7 +110,7 @@ def extract(payload, kind, tessdata_dir=None, timeout=30):
             if any(not char.isprintable() and char not in "\r\n\t" for char in text):
                 raise ExtractionError(422, "invalid_text")
         elif kind == ".pdf":
-            text, used_ocr = extract_pdf(payload, tessdata_dir, deadline)
+            text, used_ocr = extract_pdf(payload, tessdata_dir, deadline, ocr_engine)
         elif kind == ".docx":
             used_ocr = False
             try:
@@ -130,7 +134,7 @@ def extract(payload, kind, tessdata_dir=None, timeout=30):
                 formats=[{".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}[kind]],
             ) as image:
                 check_pixels(*image.size)
-                text = recognize(image, tessdata_dir, deadline)
+                text = recognize(image, tessdata_dir, deadline, ocr_engine)
                 used_ocr = True
     except (
         UnicodeError,
