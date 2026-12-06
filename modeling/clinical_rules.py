@@ -13,6 +13,7 @@ FIELDS = {
         r"|паспортные[ \t]+данные)"
         r"[ \t]*[:№]?[ \t]*(\d{2}[ \t]?\d{2}[ \t-]*\d{6})"
     ),
+    "EMAIL": r"(?<![\w@])([\w.%+!-]+[ \t]*@[ \t]*[\w!{}+.-]+[\w!{}+])(?![\w@])",
     "OMS": r"(?:номер[ \t]+медицинского[ \t]+полиса|страховой[ \t]+полис)[ \t]*[:№]?[ \t]*(\d{4}(?:[ \t-]?\d{4}){3})",
 }
 PATTERNS = {
@@ -31,4 +32,12 @@ def extra_entities(text):
 
 def detect_clinical(text, detector):
     """Apply the configured detector and the serving context rules."""
-    return sorted(set(detector(text)) | extra_entities(text))
+    entities = set(detector(text)) | extra_entities(text)
+    if re.search(r"(?im)^РЕЗУЛЬТАТ ЛАБОРАТОРИИ[ \t]*$", text):
+        entities.update(
+            Entity(*match.span(1), "PASSPORT")
+            for match in re.finditer(
+                r"(?im)^Серия и номер:[ \t]*(\d{2}[ \t]?\d{2}[ \t-]*\d{6})(?!\d)", text
+            )
+        )
+    return sorted(entities)
