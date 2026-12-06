@@ -19,6 +19,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from backend.metrics import CHARACTERS, ENTITIES, OCR, Metrics
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from backend.correlation import Correlation
 from backend.extract import ExtractionError, extract
 from modeling.baseline import detect, redact
 from modeling.clinical_rules import detect_clinical
@@ -72,7 +73,17 @@ class BodyLimit:
 
 def failure(request, status, code):
     request_id = getattr(request.state, "request_id", None) or uuid4().hex
-    LOGGER.info(json.dumps({"request_id": request_id, "status": status, "code": code}))
+    LOGGER.info(
+        json.dumps(
+            {
+                "component": "api",
+                "event": "request_failed",
+                "request_id": request_id,
+                "status": status,
+                "code": code,
+            }
+        )
+    )
     return JSONResponse(
         {"request_id": request_id, "code": code},
         status_code=status,
@@ -113,6 +124,7 @@ async def lifespan(app):
 app = FastAPI(title="Medical De-identification", version=PIPELINE, lifespan=lifespan)
 app.add_middleware(BodyLimit)
 app.add_middleware(Metrics)
+app.add_middleware(Correlation)
 
 
 @app.exception_handler(RequestValidationError)
@@ -159,7 +171,6 @@ def anonymize(
     file: Annotated[UploadFile, File()],
     ocr_engine: str = "tesseract",
 ):
-    request.state.request_id = uuid4().hex
     started = time.monotonic()
     kind = Path(file.filename or "").suffix.lower()
     if kind not in FORMATS:
@@ -188,6 +199,8 @@ def anonymize(
     LOGGER.info(
         json.dumps(
             {
+                "component": "api",
+                "event": "inference_completed",
                 "request_id": request.state.request_id,
                 "format": kind,
                 "size": len(payload),

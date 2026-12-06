@@ -386,3 +386,23 @@ DeidHighErrorRate (больше 5% серверных ошибок в течен
 Их состояние видно на странице Alerts. Внешние уведомления пока не настроены.
 Для данных Prometheus и Grafana выделены PVC по 1 ГиБ, история Prometheus —
 7 дней. Удаление namespace или kind-кластера удаляет локальное хранилище.
+
+### Поиск запроса в логах
+
+Streamlit создаёт `request_id` и передаёт его в заголовке `X-Request-ID`.
+API возвращает тот же идентификатор в заголовке и JSON, включая ошибки.
+При прямом вызове можно передать 32 строчные шестнадцатеричные цифры;
+некорректный идентификатор заменяется новым.
+
+События frontend: `request_sent`, `response_received`,
+`request_transport_error`. События API: `request_started`,
+`inference_completed`, `request_failed`, `request_finished`.
+В логах сохраняются технические поля и идентификатор запроса.
+
+```bash
+kubectl --kubeconfig artifacts/tooling/kubeconfig -n medical-deid logs deployment/frontend --since=10m | rg '<request_id>'
+kubectl --kubeconfig artifacts/tooling/kubeconfig -n medical-deid logs deployment/api --since=10m | rg '<request_id>'
+```
+
+Идентификатор виден в результате обработки и сообщении об ошибке интерфейса.
+Он служит для связи событий, в метрики Prometheus не добавляется.
