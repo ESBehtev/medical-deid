@@ -26,3 +26,9 @@ check: lint coverage
 
 hooks:
 	$(UV) run --locked --inexact pre-commit install --hook-type pre-commit --hook-type pre-push
+
+.PHONY: experiment
+EXPERIMENT_CONFIG ?= configs/experiments/h1.toml
+EXPERIMENT_OUTPUT ?= artifacts/experiments/h1-seed42
+experiment:
+	$(PYTHON) -m modeling.experiment --config $(EXPERIMENT_CONFIG) --output $(EXPERIMENT_OUTPUT)

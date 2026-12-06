@@ -1,0 +1,9 @@
+[data]
+train = "artifacts/meddies/prepared/train.jsonl"
+validation = "artifacts/meddies/prepared/validation.jsonl"
+
+[training]
+base_model = "ru_core_news_sm"
+seed = 42
+epochs = 1
+limit = 800
