@@ -17,3 +17,5 @@ AGENTS.md
 
 mlruns/
 mlartifacts/
+
+**/.terraform/

@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 release=${DEID_RELEASE:-h1-20261206}
+tag=${IMAGE_TAG:-k8s}
 python=${PYTHON:-.venv/bin/python}
 "$python" -c 'from pathlib import Path; import sys; from modeling.release import verify; verify(Path(sys.argv[1]))' "artifacts/releases/$release"
 docker build --build-arg DEID_WITH_NER=1 -f backend/Dockerfile -t medical-deid-api:base .
@@ -13,6 +14,6 @@ FROM medical-deid-api:base
 COPY release /models/release
 COPY ppocr.onnx /models/ppocr.onnx
 DOCKER
-docker build -t medical-deid-api:k8s "$bundle"
-docker build -f frontend/Dockerfile -t medical-deid-frontend:k8s .
-./artifacts/tooling/kind load docker-image --name medical-deid medical-deid-api:k8s medical-deid-frontend:k8s
+docker build -t medical-deid-api:"$tag" "$bundle"
+docker build -f frontend/Dockerfile -t medical-deid-frontend:"$tag" .
+./artifacts/tooling/kind load docker-image --name medical-deid medical-deid-api:"$tag" medical-deid-frontend:"$tag"
