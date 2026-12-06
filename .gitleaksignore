@@ -1,0 +1,3 @@
+# False positives: internal HTTP service URL in the synthetic smoke request.
+d786d4d6045041e681376cf021085d227d026a33b1b774b4ee13437ba890480c:infra/delivery.py:generic-api-key:38
+9655f09d5180ceb573640bb31301c6400f6a17bafa8aed53ce7701d9527533b4:infra/delivery.py:generic-api-key:35
