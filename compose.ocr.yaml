@@ -1,0 +1,6 @@
+services:
+  api:
+    environment:
+      DEID_PPOCR_MODEL: /models/ppocr.onnx
+    volumes:
+      - ./artifacts/ocr/ppocrv6-tiny-cyrillic.onnx:/models/ppocr.onnx:ro

@@ -163,3 +163,33 @@ curl -fL 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus
 ```
 
 Файл Parquet содержит эталонный текст и ссылки на изображения. Скрипт скачивает изображения по указанной в наборе ревизии и хранит их в `artifacts/ocr/images/`. После скачивания весь прогон можно повторить без сети и без `--download-images`. Каталог `artifacts/` исключён из Git. Отчёт выводится в JSON с версиями и контрольными суммами файлов. При первом запуске общее время включает загрузку изображений.
+
+### Выбор OCR для сканов
+
+В Streamlit поле «Распознавание сканов» выбирает Tesseract или PP-OCRv6
+с кириллическим распознавателем. Выбор применяется к изображениям и сканам PDF.
+
+Для PP-OCR скачайте публичные веса в локальный каталог артефактов:
+
+```bash
+mkdir -p artifacts/ocr
+curl -fL https://huggingface.co/metrika-labs/PP-OCRv6_tiny_rec_cyrillic_onnx/resolve/97605e1/inference.onnx -o artifacts/ocr/ppocrv6-tiny-cyrillic.onnx
+docker compose -f compose.yaml -f compose.h1.yaml -f compose.ocr.yaml up -d --build
+```
+
+Контрольная сумма SHA-256 весов:
+`d804d23767efd82e188f591d77589d213d102a759785436c89ae6afb88721d05`.
+Веса подключаются только для чтения. Для локального Python установите
+`uv sync --extra api --extra neural-ocr` и задайте
+`DEID_PPOCR_MODEL=artifacts/ocr/ppocrv6-tiny-cyrillic.onnx`.
+
+API принимает параметр запроса `ocr_engine=tesseract` или `ocr_engine=ppocr`:
+
+```bash
+curl -f 'http://127.0.0.1:8000/api/v1/anonymize?ocr_engine=ppocr' -F 'file=@sample.png'
+```
+
+Этот адрес используется при локальном запуске API. В Compose API доступен
+внутри сети сервисов. PP-OCR запускается отдельным процессом с общим лимитом
+времени обработки документа. Время первого запуска включает загрузку моделей
+в память. Ошибка загрузки весов возвращает `ocr_unavailable`.

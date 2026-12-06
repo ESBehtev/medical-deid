@@ -6,9 +6,9 @@ COPY pyproject.toml uv.lock ./
 ARG DEID_WITH_NER=0
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     if [ "$DEID_WITH_NER" = "1" ]; then \
-        uv sync --frozen --no-dev --no-install-project --extra api --extra ner --no-install-package ru-core-news-sm; \
+        uv sync --frozen --no-dev --no-install-project --extra api --extra neural-ocr --extra ner --no-install-package ru-core-news-sm; \
     else \
-        uv sync --frozen --no-dev --no-install-project --extra api; \
+        uv sync --frozen --no-dev --no-install-project --extra api --extra neural-ocr; \
     fi
 
 FROM python:3.12-slim-bookworm

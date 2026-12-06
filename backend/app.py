@@ -145,18 +145,25 @@ def ready(response: Response):
 
 @app.post("/api/v1/anonymize", response_model=Result)
 def anonymize(
-    request: Request, response: Response, file: Annotated[UploadFile, File()]
+    request: Request,
+    response: Response,
+    file: Annotated[UploadFile, File()],
+    ocr_engine: str = "tesseract",
 ):
     request.state.request_id = uuid4().hex
     started = time.monotonic()
     kind = Path(file.filename or "").suffix.lower()
     if kind not in FORMATS:
         return failure(request, 415, "unsupported_format")
+    if ocr_engine not in {"tesseract", "ppocr"}:
+        return failure(request, 422, "invalid_ocr_engine")
     payload = file.file.read(MAX_FILE + 1)
     if len(payload) > MAX_FILE:
         return failure(request, 413, "upload_too_large")
     try:
-        text, extraction_warnings = extract(payload, kind, app.state.tessdata)
+        text, extraction_warnings = extract(
+            payload, kind, app.state.tessdata, ocr_engine=ocr_engine
+        )
         with app.state.detector_lock:
             entities = detect_clinical(text, app.state.detector)
     except ExtractionError as exc:
