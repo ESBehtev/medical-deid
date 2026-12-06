@@ -1,0 +1,8 @@
+services:
+  api:
+    environment:
+      DEID_LLM_URL: ${DEID_LLM_URL:-http://host.docker.internal:11434}
+      DEID_LLM_MODEL: ${DEID_LLM_MODEL:-qwen3:8b}
+      DEID_LLM_TIMEOUT: ${DEID_LLM_TIMEOUT:-90}
+      MLFLOW_TRACKING_URI: sqlite:////tmp/deid-llm.db
+      DEID_LLM_ARTIFACTS: /tmp/deid-llm-artifacts
