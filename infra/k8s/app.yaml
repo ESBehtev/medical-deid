@@ -12,6 +12,14 @@ data:
   DEID_API_URL: http://api:8000
   DEID_MODEL: /models/release
   DEID_PPOCR_MODEL: /models/ppocr.onnx
+  DEID_LLM_URL: http://host.docker.internal:11434
+  DEID_LLM_MODEL: qwen3:8b
+  DEID_REVIEW_PROMPT: review-v2
+  DEID_NORMALIZE_PROMPT: normalize-v1
+  DEID_LLM_TIMEOUT: '90'
+  MLFLOW_TRACKING_URI: sqlite:////llm/tracking.db
+  DEID_LLM_ARTIFACTS: /llm/artifacts
+  MLFLOW_DISABLE_AGENT_HINT: '1'
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -67,10 +75,18 @@ spec:
           capabilities:
             drop:
             - ALL
+        volumeMounts:
+        - name: llm
+          mountPath: /llm
       securityContext:
         runAsUser: 10001
         runAsGroup: 10001
         runAsNonRoot: true
+        fsGroup: 10001
+      volumes:
+      - name: llm
+        persistentVolumeClaim:
+          claimName: llm-traces
 ---
 apiVersion: v1
 kind: Service

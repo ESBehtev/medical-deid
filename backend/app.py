@@ -13,13 +13,14 @@ from uuid import uuid4
 from fastapi import FastAPI, File, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from backend.metrics import CHARACTERS, ENTITIES, OCR, Metrics
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.correlation import Correlation
+from backend.review import ReviewInput, feedback, review
 from backend.extract import ExtractionError, extract
 from modeling.baseline import detect, redact
 from modeling.clinical_rules import detect_clinical
@@ -54,7 +55,12 @@ class BodyLimit:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["path"] != "/api/v1/anonymize":
+        if scope["type"] != "http" or scope["path"] not in {
+            "/api/v1/anonymize",
+            "/api/v1/review",
+            "/api/v1/normalize",
+            "/api/v1/review/feedback",
+        }:
             await self.app(scope, receive, send)
             return
         read = 0
@@ -108,6 +114,12 @@ def has_russian_ocr(tessdata):
 
 @asynccontextmanager
 async def lifespan(app):
+    if os.getenv("DEID_LLM_URL"):
+        import mlflow
+
+        mlflow.set_tracking_uri(
+            os.getenv("MLFLOW_TRACKING_URI", "sqlite:////tmp/deid-llm.db")
+        )
     path = os.getenv("DEID_MODEL", "")
     app.state.tessdata = os.getenv("DEID_TESSDATA")
     app.state.ocr_ready = has_russian_ocr(app.state.tessdata)
@@ -224,3 +236,38 @@ def anonymize(
         pipeline_version=PIPELINE,
         processing_ms=duration,
     )
+
+
+class FeedbackInput(BaseModel):
+    run_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    accepted: bool
+
+
+@app.post("/api/v1/review")
+def review_result(body: ReviewInput, request: Request):
+    try:
+        return review(body.text, request.state.request_id)
+    except ValueError as exc:
+        code = str(exc)
+        return failure(
+            request,
+            503,
+            code if code in {"review_unavailable", "review_busy"} else "review_failed",
+        )
+
+
+@app.post("/api/v1/review/feedback")
+def review_feedback(body: FeedbackInput, request: Request):
+    try:
+        feedback(body.run_id, body.accepted)
+    except Exception:
+        return failure(request, 422, "invalid_review")
+    return {"status": "recorded", "request_id": request.state.request_id}
+
+
+@app.post("/api/v1/normalize")
+def normalize_result(body: ReviewInput, request: Request):
+    try:
+        return review(body.text, request.state.request_id, task="normalize")
+    except ValueError:
+        return failure(request, 503, "normalization_failed")

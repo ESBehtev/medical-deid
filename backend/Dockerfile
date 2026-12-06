@@ -20,6 +20,7 @@ WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=dependencies /app/.venv /app/.venv
 COPY backend/*.py ./backend/
+COPY backend/prompts ./backend/prompts/
 COPY modeling/baseline.py modeling/clinical_rules.py modeling/ner.py modeling/release.py ./modeling/
 USER app
 EXPOSE 8000

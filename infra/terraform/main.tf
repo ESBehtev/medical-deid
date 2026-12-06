@@ -54,7 +54,7 @@ resource "kubernetes_manifest" "app" {
 
 locals {
   monitoring = {
-    for document in split("\n---\n", trimspace(file("${path.module}/../monitoring/app.yaml"))) :
+    for document in split("\n---\n", trimspace(replace(file("${path.module}/../monitoring/app.yaml"), "medical-deid-api:k8s", var.api_image))) :
     "${yamldecode(document).kind}-${yamldecode(document).metadata.name}" => yamldecode(document)
   }
 }

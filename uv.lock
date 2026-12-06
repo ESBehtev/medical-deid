@@ -1400,6 +1400,7 @@ source = { virtual = "." }
 [package.optional-dependencies]
 api = [
     { name = "fastapi" },
+    { name = "mlflow" },
     { name = "pillow" },
     { name = "prometheus-client" },
     { name = "pypdfium2" },
@@ -1438,6 +1439,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.116,<1" },
     { name = "httpx", marker = "extra == 'ui'", specifier = ">=0.28,<1" },
+    { name = "mlflow", marker = "extra == 'api'", specifier = ">=3,<4" },
     { name = "onnxruntime", marker = "extra == 'neural-ocr'", specifier = "==1.32.0" },
     { name = "pillow", marker = "extra == 'api'", specifier = "==12.2.0" },
     { name = "pillow", marker = "extra == 'ocr'", specifier = "==12.2.0" },
