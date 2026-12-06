@@ -9,8 +9,10 @@ class BaselineTests(unittest.TestCase):
         text = "Пациент: Тестов Иван. Лечение продолжается."
         spans = detect(text)
         self.assertEqual(len(spans), 1)
-        self.assertEqual(text[spans[0].start:spans[0].end], "Тестов Иван")
-        self.assertEqual(redact(text, spans), "Пациент: [PERSON]. Лечение продолжается.")
+        self.assertEqual(text[spans[0].start : spans[0].end], "Тестов Иван")
+        self.assertEqual(
+            redact(text, spans), "Пациент: [PERSON]. Лечение продолжается."
+        )
 
     def test_overlapping_detections_mask_the_union(self):
         spans = [Entity(2, 6, "PERSON"), Entity(4, 8, "PHONE")]
@@ -23,4 +25,6 @@ class BaselineTests(unittest.TestCase):
     def test_eval_reports_known_miss(self):
         result = evaluate()
         self.assertEqual(result["strict_micro"]["fn"], 1)
-        self.assertEqual(result["errors"], [{"case": 4, "kind": "fn", "type": "PERSON"}])
+        self.assertEqual(
+            result["errors"], [{"case": 4, "kind": "fn", "type": "PERSON"}]
+        )

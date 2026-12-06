@@ -1,0 +1,16 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: Ruff lint
+        entry: make lint
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: local-ci
+        name: Local CI before push
+        entry: make check
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true

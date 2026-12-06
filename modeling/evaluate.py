@@ -22,7 +22,9 @@ def evaluate():
             start = text.index(value)
             gold.add(Entity(start, start + len(value), label))
         predicted = set(detect(text))
-        masked = {i for span in merge(list(predicted)) for i in range(span.start, span.end)}
+        masked = {
+            i for span in merge(list(predicted)) for i in range(span.start, span.end)
+        }
         sensitive = {i for span in gold for i in range(span.start, span.end)}
         for span in gold:
             covered = all(i in masked for i in range(span.start, span.end))
@@ -30,7 +32,11 @@ def evaluate():
         totals["gold"] += len(gold)
         totals["extra_hidden_chars"] += len(masked - sensitive)
         totals["non_personal_chars"] += len(text) - len(sensitive)
-        for key, spans in (("tp", gold & predicted), ("fp", predicted - gold), ("fn", gold - predicted)):
+        for key, spans in (
+            ("tp", gold & predicted),
+            ("fp", predicted - gold),
+            ("fn", gold - predicted),
+        ):
             totals[key] += len(spans)
             for span in sorted(spans):
                 categories.setdefault(span.type, Counter())[key] += 1
@@ -40,7 +46,9 @@ def evaluate():
     def scores(counts):
         tp, fp, fn = (counts[key] for key in ("tp", "fp", "fn"))
         return {
-            "tp": tp, "fp": fp, "fn": fn,
+            "tp": tp,
+            "fp": fp,
+            "fn": fn,
             "precision": ratio(tp, tp + fp),
             "recall": ratio(tp, tp + fn),
             "f1": ratio(2 * tp, 2 * tp + fp + fn),
@@ -49,9 +57,13 @@ def evaluate():
     return {
         "documents": len(EXAMPLES),
         "strict_micro": scores(totals),
-        "per_category": {label: scores(counts) for label, counts in sorted(categories.items())},
+        "per_category": {
+            label: scores(counts) for label, counts in sorted(categories.items())
+        },
         "redaction_recall": ratio(totals["fully_hidden"], totals["gold"]),
-        "extra_redaction": ratio(totals["extra_hidden_chars"], totals["non_personal_chars"]),
+        "extra_redaction": ratio(
+            totals["extra_hidden_chars"], totals["non_personal_chars"]
+        ),
         "errors": errors,
     }
 

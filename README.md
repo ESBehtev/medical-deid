@@ -9,6 +9,8 @@ make evaluate
 
 Для этих команд нужен Python 3.10+ без сторонних пакетов. Тестовые данные вымышлены. При оценке строгого обнаружения сверяются тип и обе границы каждой сущности. При оценке полноты скрытия проверяется, закрыт ли весь чувствительный диапазон.
 
+Для разработки нужен Python 3.12 и uv. `make setup` создаёт окружение по `uv.lock`. `make check` запускает Ruff, тесты и покрытие текстового B0. OCR-бенчмарк проверяется отдельно на изображениях. Правила работы с ветками описаны в [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Результат первой проверки
 
 На пяти примерах для разработки B0 правильно обнаружил 8 из 9 сущностей, лишних находок не было. Пропущено ФИО в косвенном падеже в свободном тексте без подписи поля. Этот пример оставлен для сравнения с NER. Маленький набор проверяет запуск и расчёт метрик. Для приёмки нужен отдельный размеченный тестовый набор.
@@ -20,8 +22,7 @@ make evaluate
 Установи Tesseract, если его ещё нет (`brew install tesseract` на Mac). Из корня проекта:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-ocr.txt
+make setup
 mkdir -p artifacts/ocr/tessdata
 curl -fL 'https://huggingface.co/datasets/metrika-labs/ru-ocr-benchmark-hard/resolve/refs%2Fconvert%2Fparquet/pages/test/0000.parquet' -o artifacts/ocr/pages.parquet
 curl -fL 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus.traineddata' -o artifacts/ocr/tessdata/rus.traineddata
