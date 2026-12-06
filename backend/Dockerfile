@@ -3,8 +3,13 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
 ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
+ARG DEID_WITH_NER=0
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
-    uv sync --frozen --no-dev --no-install-project --extra api
+    if [ "$DEID_WITH_NER" = "1" ]; then \
+        uv sync --frozen --no-dev --no-install-project --extra api --extra ner --no-install-package ru-core-news-sm; \
+    else \
+        uv sync --frozen --no-dev --no-install-project --extra api; \
+    fi
 
 FROM python:3.12-slim-bookworm
 RUN apt-get update \

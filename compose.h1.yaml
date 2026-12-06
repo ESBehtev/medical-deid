@@ -1,0 +1,14 @@
+services:
+  api:
+    build:
+      args:
+        DEID_WITH_NER: "1"
+    environment:
+      DEID_MODEL: /models/h1-seed44
+    volumes:
+      - type: bind
+        source: ${DEID_H1_DIR:-./artifacts/meddies/h1-seed44}
+        target: /models/h1-seed44
+        read_only: true
+        bind:
+          create_host_path: false
