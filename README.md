@@ -136,6 +136,17 @@ make setup
 
 Для Linux или контейнера передай через `--font` доступный TTF со знаками кириллицы. Для воспроизведения тех же растров нужен тот же файл шрифта, его checksum сохраняется в манифесте. Без `--model` оценивается B0, для B1 укажи `ru_core_news_sm`. Флаг `--pages` сокращает OCR-прогон. CER измеряется по тексту после нормализации пробелов. Для полноты скрытия эталонная сущность с потерянными или заменёнными OCR символами считается пропуском OCR. Если символы читаются, но закрыты не все, это пропуск детектора. Автоматическое выравнивание может ошибаться на повторяющихся фрагментах. OCR-прогон оценивает PNG и JPEG.
 
+### Проверка текущих правил API
+
+Чтобы повторить замер качества с текущими правилами и тем же способом OCR, что в API, добавь `--serving`:
+
+```bash
+.venv/bin/python -m modeling.clinical_test --root artifacts/clinical evaluate --serving --tessdata artifacts/ocr/tessdata --output artifacts/clinical/b0-serving.json
+.venv/bin/python -m modeling.clinical_test --root artifacts/clinical evaluate --serving --tessdata artifacts/ocr/tessdata --model artifacts/meddies/h1-seed44 --output artifacts/clinical/h1-serving.json
+```
+
+Этот прогон использует локальный Tesseract. Версия и контрольная сумма языкового файла записываются в отчёт. Учебный набор состоит из четырёх шаблонов и служит для сравнения двух режимов.
+
 ## Проверка OCR на русских страницах
 
 Используется [ru-ocr-benchmark-hard](https://huggingface.co/datasets/metrika-labs/ru-ocr-benchmark-hard), конфигурация `pages`, набор `test` (Apache-2.0). Скрипт считает micro-CER: число посимвольных правок, делённое на длину эталонного текста. Перед сравнением нормализуются Unicode и пробелы, регистр и пунктуация сохраняются. Результат показывает качество распознавания страниц. Для оценки скрытия персональных данных нужен отдельный меднабор с разметкой сущностей.

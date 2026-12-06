@@ -6,9 +6,11 @@ import json
 import subprocess
 from collections import Counter
 from difflib import SequenceMatcher
+from functools import partial
 from pathlib import Path
 
 from modeling.baseline import detect, merge
+from modeling.clinical_rules import detect_clinical
 from modeling.evaluate import evaluate
 from modeling.meddies import records
 
@@ -235,7 +237,7 @@ def score_ocr(source, transcript, entities, detector):
     return totals
 
 
-def ocr(root, tessdata, detector, count):
+def ocr(root, tessdata, detector, count, serving=False):
     from rapidfuzz.distance import Levenshtein
 
     out = {}
@@ -245,22 +247,35 @@ def ocr(root, tessdata, detector, count):
             if totals["pages"] >= count:
                 break
             image = root / "scans" / (doc_id + suffix)
-            transcript = subprocess.check_output(
-                [
-                    "tesseract",
-                    str(image),
-                    "stdout",
-                    "--tessdata-dir",
-                    str(tessdata),
-                    "-l",
-                    "rus",
-                    "--psm",
-                    "6",
-                ],
-                text=True,
-                stderr=subprocess.PIPE,
-                timeout=60,
-            )
+            if serving:
+                from backend.extract import ExtractionError, extract
+
+                try:
+                    transcript, _ = extract(
+                        image.read_bytes(), image.suffix, str(tessdata)
+                    )
+                except ExtractionError as exc:
+                    if exc.code != "empty_document":
+                        raise
+                    transcript = ""
+                    totals["empty_ocr_pages"] += 1
+            else:
+                transcript = subprocess.check_output(
+                    [
+                        "tesseract",
+                        str(image),
+                        "stdout",
+                        "--tessdata-dir",
+                        str(tessdata),
+                        "-l",
+                        "rus",
+                        "--psm",
+                        "6",
+                    ],
+                    text=True,
+                    stderr=subprocess.PIPE,
+                    timeout=60,
+                )
             a, b = " ".join(text.split()), " ".join(transcript.split())
             totals["edits"] += Levenshtein.distance(a, b)
             totals["characters"] += len(a)
@@ -282,6 +297,11 @@ def main():
     gen.add_argument("--font", type=Path, required=True)
     run = commands.add_parser("evaluate")
     run.add_argument("--model")
+    run.add_argument(
+        "--serving",
+        action="store_true",
+        help="Use API context rules and image extraction",
+    )
     run.add_argument("--tessdata", type=Path)
     run.add_argument(
         "--pages", type=int, default=100, choices=range(1, 101), metavar="1..100"
@@ -296,14 +316,25 @@ def main():
         from modeling.ner import load_detector
 
         detector, meta = load_detector(args.model)
+    if args.serving:
+        detector = partial(detect_clinical, detector=detector)
     path = args.root / "test.jsonl"
     report = {
         "model": meta,
+        "serving_pipeline": args.serving,
         "input_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "text": evaluate(records(path), detector=detector),
     }
     if args.tessdata:
-        report["ocr"] = ocr(args.root, args.tessdata, detector, args.pages)
+        report["tesseract"] = subprocess.check_output(
+            ["tesseract", "--version"], text=True
+        ).splitlines()[0]
+        report["tessdata_sha256"] = hashlib.sha256(
+            (args.tessdata / "rus.traineddata").read_bytes()
+        ).hexdigest()
+        report["ocr"] = ocr(
+            args.root, args.tessdata, detector, args.pages, serving=args.serving
+        )
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     report["text"].pop("errors")
     print(json.dumps(report, indent=2))

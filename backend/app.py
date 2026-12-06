@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.extract import ExtractionError, extract
 from modeling.baseline import detect, redact
-from modeling.clinical_rules import extra_entities
+from modeling.clinical_rules import detect_clinical
 
 MAX_FILE = 10 * 1024 * 1024
 MAX_REQUEST = MAX_FILE + 64 * 1024
@@ -158,7 +158,7 @@ def anonymize(
     try:
         text, extraction_warnings = extract(payload, kind, app.state.tessdata)
         with app.state.detector_lock:
-            entities = sorted(set(app.state.detector(text)) | extra_entities(text))
+            entities = detect_clinical(text, app.state.detector)
     except ExtractionError as exc:
         return failure(request, exc.status, exc.code)
     warnings = ["manual_review_required", *extraction_warnings]
