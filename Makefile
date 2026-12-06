@@ -71,3 +71,9 @@ deploy:
 	.venv/bin/python -m infra.delivery deploy
 rollback:
 	.venv/bin/python -m infra.delivery rollback
+
+.PHONY: grafana-ui prometheus-ui
+grafana-ui:
+	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/grafana 3000:3000 --address 127.0.0.1
+prometheus-ui:
+	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/prometheus 9090:9090 --address 127.0.0.1

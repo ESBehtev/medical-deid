@@ -22,7 +22,7 @@ def apply(images):
     variables = STORE / "apply.tfvars.json"
     variables.write_text(json.dumps(images))
     command(TF + ["apply", "-auto-approve", f"-var-file={variables}"])
-    for service in ("api", "frontend"):
+    for service in ("api", "frontend", "prometheus", "grafana"):
         command(KUBE + ["rollout", "status", f"deployment/{service}", "--timeout=180s"])
     for attempt in range(3):
         try:
