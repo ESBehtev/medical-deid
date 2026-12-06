@@ -2,11 +2,15 @@ import io
 import os
 import subprocess
 import time
+import zipfile
 from contextlib import closing
 from threading import Lock
+from xml.etree.ElementTree import ParseError
 
 import pypdfium2 as pdfium
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+from backend.docx_text import DocxLimitError, read_docx
 
 MAX_PAGES = 5
 MAX_PIXELS = 20_000_000
@@ -94,6 +98,7 @@ def extract_pdf(payload, tessdata_dir, deadline):
 
 def extract(payload, kind, tessdata_dir=None, timeout=30):
     deadline = time.monotonic() + timeout
+    warnings = []
     try:
         if kind == ".txt":
             text = payload.decode("utf-8-sig")
@@ -102,6 +107,23 @@ def extract(payload, kind, tessdata_dir=None, timeout=30):
                 raise ExtractionError(422, "invalid_text")
         elif kind == ".pdf":
             text, used_ocr = extract_pdf(payload, tessdata_dir, deadline)
+        elif kind == ".docx":
+            used_ocr = False
+            try:
+                text, omitted = read_docx(payload)
+            except DocxLimitError as exc:
+                raise ExtractionError(422, "docx_unpacked_too_large") from exc
+            except (
+                zipfile.BadZipFile,
+                ParseError,
+                KeyError,
+                ValueError,
+                RuntimeError,
+                NotImplementedError,
+            ) as exc:
+                raise ExtractionError(422, "invalid_docx") from exc
+            if omitted:
+                warnings.append("docx_unsupported_content")
         else:
             with Image.open(
                 io.BytesIO(payload),
@@ -122,4 +144,6 @@ def extract(payload, kind, tessdata_dir=None, timeout=30):
         raise ExtractionError(422, "empty_document")
     if len(text) > MAX_CHARS:
         raise ExtractionError(422, "text_too_long")
-    return text, used_ocr
+    if used_ocr:
+        warnings.append("ocr_may_miss_text")
+    return text, warnings
