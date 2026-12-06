@@ -47,3 +47,18 @@ mlflow-ui:
 .PHONY: release
 release:
 	$(PYTHON) -m modeling.release --experiment $(EXPERIMENT_OUTPUT) --version $(RELEASE_VERSION)
+
+KUBECONFIG_LOCAL = artifacts/tooling/kubeconfig
+.PHONY: k8s-build k8s-up k8s-status k8s-ui k8s-down
+k8s-build:
+	sh infra/k8s/build.sh
+k8s-up:
+	kubectl --kubeconfig $(KUBECONFIG_LOCAL) apply -f infra/k8s/app.yaml
+	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid rollout status deployment/api --timeout=180s
+	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid rollout status deployment/frontend --timeout=180s
+k8s-status:
+	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid get pods,services
+k8s-ui:
+	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/frontend 8502:8501 --address 127.0.0.1
+k8s-down:
+	kubectl --kubeconfig $(KUBECONFIG_LOCAL) delete namespace medical-deid
