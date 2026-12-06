@@ -5,7 +5,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = []
 
 [project.optional-dependencies]
-ocr = ["pyarrow==21.0.0", "rapidfuzz==3.14.3"]
+ocr = ["pyarrow==21.0.0", "rapidfuzz==3.14.3", "pillow==12.2.0"]
 ner = [
     "spacy==3.8.14",
     "ru-core-news-sm @ https://github.com/explosion/spacy-models/releases/download/ru_core_news_sm-3.8.0/ru_core_news_sm-3.8.0-py3-none-any.whl",
