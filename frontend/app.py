@@ -1,0 +1,160 @@
+import base64
+import hashlib
+import os
+from pathlib import Path
+
+import httpx
+import streamlit as st
+
+MAX_BYTES = 10 * 1024 * 1024
+API_URL = os.getenv("DEID_API_URL", "http://127.0.0.1:8000").rstrip("/")
+IMAGE_TYPES = {"image/png": "clipboard.png", "image/jpeg": "clipboard.jpg"}
+ERRORS = {
+    "upload_too_large": "Файл больше 10 МиБ.",
+    "unsupported_format": "Этот формат пока не поддерживается.",
+    "invalid_document": "Файл не удалось прочитать.",
+    "invalid_pdf": "PDF повреждён или защищён паролем.",
+    "empty_document": "В документе не найден читаемый текст.",
+    "empty_pdf_page": "На одной из страниц PDF не найден текст.",
+    "too_many_pages": "В PDF должно быть не больше пяти страниц.",
+    "text_too_long": "После извлечения получилось больше 20 000 символов.",
+    "image_too_large": "Изображение больше 20 мегапикселей.",
+    "ocr_unavailable": "На сервере недоступен OCR.",
+    "ocr_timeout": "Распознавание заняло слишком много времени.",
+}
+
+
+def pasted_upload(payload):
+    kind, content = payload["type"], payload["content"]
+    if kind == "text/plain":
+        name, raw = "clipboard.txt", content.encode()
+    elif kind in IMAGE_TYPES and len(content) <= 4 * ((MAX_BYTES + 2) // 3):
+        name, raw = IMAGE_TYPES[kind], base64.b64decode(content, validate=True)
+    else:
+        raise ValueError("Unsupported clipboard data")
+    if not raw or len(raw) > MAX_BYTES:
+        raise ValueError("Invalid clipboard size")
+    return name, raw
+
+
+def request_anonymization(upload):
+    response = httpx.post(
+        f"{API_URL}/api/v1/anonymize",
+        files={"file": upload},
+        timeout=httpx.Timeout(45, connect=3),
+    )
+    if response.is_error:
+        try:
+            code = response.json().get("code")
+        except ValueError:
+            code = None
+        raise ValueError(
+            ERRORS.get(code, f"API вернул ошибку HTTP {response.status_code}.")
+        )
+    return response.json()
+
+
+def main():
+    st.set_page_config(page_title="Обезличивание меддокументов", layout="wide")
+    st.title("Обезличивание меддокументов")
+    st.caption("Учебный режим. Используй вымышленные данные.")
+    if st.button("Очистить сеанс"):
+        nonce = st.session_state.get("nonce", 0) + 1
+        st.session_state.clear()
+        st.session_state.nonce = nonce
+        st.rerun()
+
+    mode = st.radio("Источник", ["Файл", "Буфер обмена"], horizontal=True)
+    nonce = st.session_state.get("nonce", 0)
+    upload = None
+    if mode == "Файл":
+        document = st.file_uploader(
+            "TXT, PDF, PNG или JPEG",
+            type=["txt", "pdf", "png", "jpg", "jpeg"],
+            max_upload_size=10,
+            key=f"upload_{nonce}",
+        )
+        if document is not None:
+            upload = document.name, document.getvalue()
+    else:
+        clipboard = st.components.v2.component(
+            "medical_deid_clipboard",
+            html='<textarea aria-label="Вставка из буфера" placeholder="Кликни сюда и нажми ⌘V или Ctrl+V" rows="2"></textarea><p role="status" aria-live="polite"></p>',
+            css="textarea { width:100%; padding:0.6rem; font:inherit; border:1px solid; border-radius:0.4rem; background:var(--st-secondary-background-color); color:var(--st-text-color); } p { margin:0.3rem 0; }",
+            js=Path(__file__).with_name("clipboard.js").read_text(encoding="utf-8"),
+        )
+        result = clipboard(
+            key=f"clipboard_{nonce}",
+            data={"maxBytes": MAX_BYTES},
+            on_paste_change=lambda: None,
+        )
+        if result.paste:
+            try:
+                st.session_state.pasted = pasted_upload(result.paste)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                st.session_state.pop("pasted", None)
+                st.error("Буфер обмена должен содержать текст, PNG или JPEG до 10 МиБ.")
+        if upload := st.session_state.get("pasted"):
+            st.caption(f"Из буфера: {upload[0]} · {len(upload[1]):,} байт")
+
+    source_id = None
+    if upload is not None:
+        source_id = (mode, upload[0], hashlib.sha256(upload[1]).hexdigest())
+    if source_id != st.session_state.get("source_id"):
+        st.session_state.source_id = source_id
+        st.session_state.pop("result", None)
+        st.session_state.pop("edited", None)
+        st.session_state.pop("confirmed", None)
+
+    if st.button("Обезличить", type="primary", disabled=upload is None):
+        st.session_state.pop("result", None)
+        st.session_state.pop("edited", None)
+        st.session_state.pop("confirmed", None)
+        with st.spinner("Обрабатываю документ…"):
+            try:
+                data = request_anonymization(upload)
+            except httpx.RequestError:
+                st.error(
+                    "API недоступен или не успел ответить. Проверь, что сервер запущен."
+                )
+            except ValueError as exc:
+                st.error(str(exc))
+            else:
+                st.session_state.result = data
+                st.session_state.edited = data["anonymized_text"]
+
+    if data := st.session_state.get("result"):
+        st.subheader("Проверка результата")
+        st.warning(
+            "Проверь, что не осталось персональных данных и сохранился нужный текст."
+        )
+        if "ocr_may_miss_text" in data["warnings"]:
+            st.info("Использован OCR. Сверь распознанный текст со сканом.")
+        st.caption(
+            f"Найдено фрагментов: {len(data['entities'])} · "
+            f"Модель: {data['model_version']} · Запрос: {data['request_id']}"
+        )
+        original, edited = st.columns(2)
+        with original:
+            st.text_area(
+                "Извлечённый текст", data["extracted_text"], disabled=True, height=300
+            )
+        with edited:
+            text = st.text_area(
+                "Результат для правки",
+                key="edited",
+                height=300,
+                on_change=lambda: st.session_state.pop("confirmed", None),
+            )
+        reviewed = st.checkbox("Я проверил результат", key="confirmed")
+        st.download_button(
+            "Скачать TXT",
+            text.encode(),
+            "anonymized.txt",
+            "text/plain",
+            disabled=not reviewed or not text.strip(),
+        )
+
+
+if __name__ == "__main__":
+    main()

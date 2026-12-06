@@ -5,7 +5,7 @@ UV ?= $(if $(wildcard artifacts/tooling/uv),./artifacts/tooling/uv,uv)
 export UV_CACHE_DIR ?= $(CURDIR)/artifacts/tooling/cache
 
 setup:
-	$(UV) sync --locked --extra ocr --extra ner --extra api
+	$(UV) sync --locked --extra ocr --extra ner --extra api --extra ui
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v
@@ -14,11 +14,11 @@ evaluate:
 	$(PYTHON) -m modeling.evaluate
 
 lint:
-	$(UV) run --locked --inexact ruff check backend modeling tests
-	$(UV) run --locked --inexact ruff format --check backend modeling tests
+	$(UV) run --locked --inexact ruff check backend frontend modeling tests
+	$(UV) run --locked --inexact ruff format --check backend frontend modeling tests
 
 coverage:
-	$(UV) run --locked --inexact --extra api coverage run -m unittest discover -s tests -v
+	$(UV) run --locked --inexact --extra api --extra ui coverage run -m unittest discover -s tests -v
 	$(UV) run --locked --inexact coverage report
 	$(UV) run --locked --inexact coverage xml
 
