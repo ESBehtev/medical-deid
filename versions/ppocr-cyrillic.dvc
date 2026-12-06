@@ -1,0 +1,6 @@
+outs:
+- md5: 4c1a43336eef99c1741ed129d23dd2c7
+  size: 2499854
+  hash: md5
+  path: artifacts/ocr/ppocrv6-tiny-cyrillic.onnx
+wdir: ..

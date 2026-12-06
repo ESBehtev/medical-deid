@@ -1,0 +1,7 @@
+outs:
+- md5: ce5fdf0840254d06e48b27d1f32b6249.dir
+  size: 47506886
+  nfiles: 24
+  hash: md5
+  path: artifacts/meddies/h1-seed44
+wdir: ..
