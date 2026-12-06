@@ -6,6 +6,14 @@ from modeling.baseline import Entity, detect
 def load_detector(model):
     import spacy
 
+    from pathlib import Path
+
+    release_path = Path(model) / "release.json"
+    release = None
+    if release_path.is_file():
+        from modeling.release import verify
+
+        release = verify(Path(model))
     nlp = spacy.load(
         model,
         exclude=[
@@ -30,6 +38,6 @@ def load_detector(model):
 
     return detect_with_ner, {
         "name": model,
-        "version": nlp.meta["version"],
+        "version": release["version"] if release else nlp.meta["version"],
         "spacy": spacy.__version__,
     }

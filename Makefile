@@ -43,3 +43,7 @@ artifacts-status:
 .PHONY: mlflow-ui
 mlflow-ui:
 	$(UV) run --locked --inexact mlflow server --backend-store-uri sqlite:///artifacts/mlflow/tracking.db --host 127.0.0.1 --port 5001
+
+.PHONY: release
+release:
+	$(PYTHON) -m modeling.release --experiment $(EXPERIMENT_OUTPUT) --version $(RELEASE_VERSION)

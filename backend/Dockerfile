@@ -20,7 +20,7 @@ WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=dependencies /app/.venv /app/.venv
 COPY backend/*.py ./backend/
-COPY modeling/baseline.py modeling/clinical_rules.py modeling/ner.py ./modeling/
+COPY modeling/baseline.py modeling/clinical_rules.py modeling/ner.py modeling/release.py ./modeling/
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000"]

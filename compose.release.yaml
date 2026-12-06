@@ -1,0 +1,14 @@
+services:
+  api:
+    build:
+      args:
+        DEID_WITH_NER: "1"
+    environment:
+      DEID_MODEL: /models/release
+    volumes:
+      - type: bind
+        source: ./artifacts/releases/${DEID_RELEASE:?Set DEID_RELEASE to a published version}
+        target: /models/release
+        read_only: true
+        bind:
+          create_host_path: false
