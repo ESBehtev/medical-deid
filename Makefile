@@ -14,8 +14,8 @@ evaluate:
 	$(PYTHON) -m modeling.evaluate
 
 lint:
-	$(UV) run --locked --inexact ruff check backend frontend modeling tests
-	$(UV) run --locked --inexact ruff format --check backend frontend modeling tests
+	$(UV) run --locked --inexact ruff check backend frontend infra modeling tests
+	$(UV) run --locked --inexact ruff format --check backend frontend infra modeling tests
 
 coverage:
 	$(UV) run --locked --inexact --extra api --extra ui coverage run -m unittest discover -s tests -v
