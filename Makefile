@@ -83,3 +83,7 @@ llm-evaluate:
 	.venv/bin/python -m modeling.llm_evaluate
 llm-ui:
 	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/llmflow 5002:5000 --address 127.0.0.1
+
+.PHONY: secrets
+secrets:
+	.venv/bin/python -m infra.audit_secrets

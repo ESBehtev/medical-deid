@@ -35,7 +35,7 @@ def apply(images):
                     "python",
                     "-c",
                     'import httpx; httpx.get("http://api:8000/readyz").raise_for_status(); '
-                    'r=httpx.post("http://api:8000/api/v1/anonymize",files={"file":'
+                    'r=httpx.post("http://api:8000/api/v1/anonymize",files={"file":'  # gitleaks:allow -- internal service URL
                     '("smoke.txt","Пациент: Орехов Матвей Олегович".encode())}); '
                     'r.raise_for_status(); assert "[PERSON]" in r.json()["anonymized_text"]',
                 ]
