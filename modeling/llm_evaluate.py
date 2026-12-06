@@ -45,7 +45,7 @@ def main():
     report = {
         "dataset_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "prompt_versions": {
-            "review": os.getenv("DEID_REVIEW_PROMPT", "review-v2"),
+            "review": os.getenv("DEID_REVIEW_PROMPT", "review-v3"),
             "normalize": os.getenv("DEID_NORMALIZE_PROMPT", "normalize-v1"),
         },
         "model": os.getenv("DEID_LLM_MODEL", "qwen3:8b"),

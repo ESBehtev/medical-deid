@@ -61,6 +61,24 @@ class ReviewTests(unittest.TestCase):
         )
         self.assertEqual(result["usage"]["output_tokens"], 5)
 
+    def test_existing_markers_are_ignored_and_real_finding_is_preserved(self):
+        source = "Пациент: [PERSON]. Документ: 000 000001."
+        result = self.call(
+            source,
+            {
+                "findings": [
+                    {"text": "[PERSON]", "type": "PERSON"},
+                    {"text": "000 000001", "type": "PASSPORT"},
+                ]
+            },
+        )
+        self.assertEqual(len(result["findings"]), 1)
+        self.assertEqual(result["findings"][0]["type"], "PASSPORT")
+        empty = self.call(
+            "Пациент: [PERSON]", {"findings": [{"text": "[PERSON]", "type": "PERSON"}]}
+        )
+        self.assertEqual(empty["findings"], [])
+
     def test_invented_quote_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "^review_failed$"):
             self.call(

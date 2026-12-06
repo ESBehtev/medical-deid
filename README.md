@@ -454,8 +454,8 @@ DEID_LLM_URL=http://127.0.0.1:11434 make llm-evaluate
 
 Отчёт находится в `artifacts/llm/evaluation.json`.
 
-Версии промптов выбираются через `DEID_REVIEW_PROMPT` (`review-v1` или
-`review-v2`) и `DEID_NORMALIZE_PROMPT` (`normalize-v1`).
+Версии промптов выбираются через `DEID_REVIEW_PROMPT` (`review-v1`, `review-v2` или
+`review-v3`) и `DEID_NORMALIZE_PROMPT` (`normalize-v1`).
 В каждом ответе, MLflow run и trace фиксируются имя версии и SHA-256 текста.
 Старые файлы сохраняются. Новые изменения промпта оформляются новой версией.
 
@@ -465,3 +465,5 @@ DEID_LLM_URL=http://127.0.0.1:11434 make llm-evaluate
 MLflow-контейнер ограничен 1536 МиБ, job executor отключён.
 На небольшом наборе разработки текущий промпт прошёл 7 из 8 проверок;
 общая полнота обезличивания с LLM отдельно ещё не измерена.
+
+Review-v3 исключает уже скрытые маркеры и уточняет поиск искажённых OCR email.

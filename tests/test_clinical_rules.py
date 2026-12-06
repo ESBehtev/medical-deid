@@ -23,3 +23,10 @@ class ClinicalRulesTests(unittest.TestCase):
                 self.assertEqual(span.type, "PASSPORT")
                 self.assertEqual(source[span.start : span.end], number)
                 self.assertEqual(redact(source, spans), label + "[PASSPORT]" + clinical)
+
+    def test_ocr_email_with_parenthesis_before_at(self):
+        source = "Ответ направить на case0001 (@Фехатрle.test. Глюкоза 5,4."
+        self.assertEqual(
+            redact(source, detect_clinical(source, detect)),
+            "Ответ направить на [EMAIL]. Глюкоза 5,4.",
+        )
