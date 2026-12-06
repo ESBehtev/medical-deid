@@ -15,3 +15,6 @@ coverage.xml
 .DS_Store
 .dvc
 versions
+
+mlruns
+mlartifacts

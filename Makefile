@@ -28,13 +28,18 @@ hooks:
 	$(UV) run --locked --inexact pre-commit install --hook-type pre-commit --hook-type pre-push
 
 .PHONY: experiment
+EXPERIMENT_FLAGS ?= --track
 EXPERIMENT_CONFIG ?= configs/experiments/h1.toml
 EXPERIMENT_OUTPUT ?= artifacts/experiments/h1-seed42
 experiment:
-	$(PYTHON) -m modeling.experiment --config $(EXPERIMENT_CONFIG) --output $(EXPERIMENT_OUTPUT)
+	$(PYTHON) -m modeling.experiment --config $(EXPERIMENT_CONFIG) --output $(EXPERIMENT_OUTPUT) $(EXPERIMENT_FLAGS)
 
 .PHONY: artifacts-pull artifacts-status
 artifacts-pull:
 	$(UV) run --locked --inexact dvc pull
 artifacts-status:
 	$(UV) run --locked --inexact dvc status
+
+.PHONY: mlflow-ui
+mlflow-ui:
+	$(UV) run --locked --inexact mlflow server --backend-store-uri sqlite:///artifacts/mlflow/tracking.db --host 127.0.0.1 --port 5001
