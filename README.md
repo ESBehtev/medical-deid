@@ -1,534 +1,302 @@
 # Обезличивание медицинских документов
 
-Тема 9. Приложение принимает текстовые документы и сканы, обнаруживает семь типов прямых идентификаторов и заменяет их маркерами. Есть FastAPI, Streamlit с вставкой изображения из буфера, Tesseract/PP-OCR, правила B0, дообученная spaCy H1 и необязательная проверка через локальную Qwen3/Ollama. Пользователь проверяет результат перед выгрузкой TXT.
+Учебный проект по теме 9. Принимает TXT, DOCX, PDF, PNG и JPEG, распознаёт текст сканов и заменяет персональные данные маркерами. Веб-интерфейс позволяет загрузить файл, вставить текст или изображение из буфера обмена, проверить результат и скачать TXT.
 
-**Для сдачи — [чек-лист с подтверждением каждого из 74 подпунктов](docs/CHECKLIST_FOR_TEACHER.md).** Он содержит статусы, ссылки на реализацию и ограничения. Цели качества полностью не достигнуты, ручная проверка обязательна.
+Скрываются ФИО, дата рождения, телефон, email, паспорт, ОМС и СНИЛС. Используются правила, опционально spaCy NER, Tesseract или PP-OCR и локальная Qwen3 через Ollama. **Результат нужно проверять вручную.** Полное удаление персональных данных не гарантируется. Исходный PDF/скан не закрашивается, результат — текст без исходного оформления.
 
-Для разработки нужны Python 3.12 и uv. Окружение фиксируется `uv.lock`.
+## С чего начать
 
-```bash
-make setup
-make check
-make evaluate PYTHON=.venv/bin/python
+- [Быстрый запуск на macOS и Windows](#быстрый-запуск-на-macos-и-windows) — Docker, без локального Python и моделей.
+- [Подключение PP-OCR](#подключение-pp-ocr) — второй OCR-движок, без обучения.
+- [Подключение H1](#подключение-h1) — обученная модель ФИО.
+- [Подключение LLM](#подключение-llm) — проверка остаточных данных и нормализация OCR.
+- [Разработка без Docker](#разработка-без-docker) — Python, тесты, локальные API и UI.
+- [Расширенные инструкции](docs/RUNBOOK.md) — данные, обучение, DVC, MLflow, Kubernetes, Terraform, мониторинг и бенчмарки.
+- [Чек-лист для преподавателя](docs/CHECKLIST_FOR_TEACHER.md) — все 74 требования, статусы и подтверждения.
+
+## Быстрый запуск на macOS и Windows
+
+### 1. Установить инструменты
+
+Нужны [Git](https://git-scm.com/downloads) и [Docker Desktop](https://www.docker.com/products/docker-desktop/). На MacBook M1/M2/M3 выберите Docker Desktop для Apple silicon. На Windows используйте Linux containers и backend WSL2; первоначальную настройку описывает [инструкция Docker для Windows](https://docs.docker.com/desktop/setup/install/windows-install/).
+
+Запустите Docker Desktop и дождитесь готовности движка. Для сборки нужен интернет. Python, Tesseract, spaCy и make на компьютере для этого способа не нужны — зависимости устанавливаются в контейнеры. На Mac с 16 ГБ сначала запустите базовый вариант; LLM и Kubernetes подключайте отдельно.
+
+### 2. Скачать проект
+
+В Terminal на macOS или PowerShell на Windows выполните одинаковые команды:
+
+```text
+git clone https://github.com/ESBehtev/medical-deid.git
+cd medical-deid
+docker version
+docker compose version
 ```
 
-`make check` запускает Ruff, тесты и покрытие modeling. OCR-бенчмарки и сравнения качества выполняются отдельно. Данные для демонстрации вымышлены. При строгой оценке сверяются тип и границы сущности, при оценке полноты скрытия — весь чувствительный диапазон. Правила работы с ветками описаны в [CONTRIBUTING.md](CONTRIBUTING.md).
+`docker version` должен показать Client и Server. Если Server недоступен, проверьте, что Docker Desktop запущен. Все следующие команды выполняются из этой директории, где лежит `compose.yaml`.
 
-## Запуск в Docker
+### 3. Собрать и запустить
 
-```bash
-docker compose up --build -d --wait
+```text
+docker compose up --build -d --wait --wait-timeout 180
 docker compose ps
 ```
 
-Открой `http://127.0.0.1:8501`. Streamlit работает в отдельном контейнере и обращается к FastAPI по `http://api:8000`. У API русский Tesseract уже в образе. Контейнер запускается с правилами B0 и дополнительными контекстными правилами. Экспериментальная NER проверяется отдельно. На Mac публикуется только порт интерфейса. Если он занят, задай `DEID_UI_PORT=8502` в локальном `.env`.
+Первая сборка скачивает образы и зависимости и может занять несколько минут. В `ps` оба сервиса — `api` и `frontend` — должны иметь состояние `healthy`.
 
-```bash
-docker compose logs -f
+Откройте [http://localhost:8501](http://localhost:8501). Базовый вариант использует правила B0 и русский Tesseract. **Он работает сразу после клонирования**: `.env`, датасеты, обученная H1, Ollama и DVC-хранилище не требуются.
+
+### 4. Проверить работу
+
+В интерфейсе выберите «Буфер обмена» и вставьте вымышленный текст:
+
+```text
+Пациент: Учебнов Павел. Почта: ui@example.test
+```
+
+Нажмите «Обезличить». ФИО и email должны замениться на `[PERSON]` и `[EMAIL]`. Для OCR загрузите PNG/JPEG с печатным русским текстом или вставьте скриншот в поле буфера через ⌘V на Mac или Ctrl+V на Windows. DOCX и PDF загружайте как файлы.
+
+Сравните исходный текст с результатом, внесите правки и отметьте «Я проверил результат» — после этого доступно скачивание TXT. Для демонстрации используйте вымышленные данные.
+
+Дополнительная автоматическая проверка, одинаковая на обеих системах:
+
+```text
+docker compose cp infra/smoke.py frontend:/tmp/smoke.py
+docker compose exec -T frontend python /tmp/smoke.py
+```
+
+Ожидается `Service discovery, readiness and TXT masking: OK`. Проверка подтверждает сеть frontend → API, готовность русского OCR и маскирование текста; качество OCR на изображениях оценивается отдельно.
+
+### 5. Посмотреть логи и остановить
+
+```text
+docker compose logs --tail=100
+docker compose logs -f api
 docker compose down
 ```
 
-Чтобы проверить передачу запроса, вставь в интерфейс вымышленный текст `Пациент: Учебнов Павел. Почта: ui@example.test` и нажми «Обезличить». В результате появятся `[PERSON]` и `[EMAIL]`. Для проверки OCR вставь скриншот учебного бланка.
+Из просмотра логов выходят через Ctrl+C. `down` останавливает и удаляет контейнеры проекта. Для повторного запуска используйте команду из шага 3. Датасеты и модели в локальном `artifacts/` команда не удаляет.
 
-Проверка изнутри сети Compose, если уже сгенерирован учебный PDF:
+Если порт 8501 занят, создайте в корне файл `.env` с одной строкой `DEID_UI_PORT=8503`, повторите запуск и откройте [http://localhost:8503](http://localhost:8503). Файл `.env` исключён из Git. В Windows проверьте, что редактор не добавил расширение `.txt`.
 
-```bash
-docker compose cp infra/smoke.py frontend:/tmp/smoke.py
-docker compose exec -T frontend python /tmp/smoke.py --pdf-stdin < artifacts/clinical/scans/clinical-001.pdf
+## Как устроен проект
+
+```text
+Браузер → Streamlit → FastAPI → извлечение текста / OCR
+                                  ↓
+                           правила + optional NER
+                                  ↓
+                         маркеры → ручная проверка → TXT
+
+Дополнительно: Ollama/Qwen3 → нормализация или review с ручным применением
 ```
 
-Датасеты, модели, `.env` и локальные инструкции исключены из контекста сборки. Базовый стек работает без томов. Режимы с обученными моделями подключают артефакты отдельно.
+| Каталог / файл | Назначение |
+|---|---|
+| `backend/` | FastAPI, извлечение документов, OCR и LLM |
+| `frontend/` | Streamlit, буфер обмена, правки и выгрузка |
+| `modeling/` | Данные, обучение, оценка и выпуск модели |
+| `configs/` | Конфигурации экспериментов и LLM evaluation |
+| `infra/` | Smoke, бенчмарки, Kubernetes, Terraform и мониторинг |
+| `tests/` | Автоматические тесты |
+| `versions/` | DVC-указатели на данные и модели |
+| `artifacts/` | Локальные данные, веса и отчёты, исключённые из Git |
+| `compose*.yaml` | Базовый запуск и дополнительные режимы |
 
-### Запуск с экспериментальным H1
+В Compose интерфейс доступен с компьютера, а API — только внутри сети по `http://api:8000`. Поэтому `localhost:8000` в этом режиме не открыт. Для прямого HTTP-доступа используйте локальный запуск ниже.
 
-После локального обучения H1 укажи каталог модели (по умолчанию `artifacts/meddies/h1-seed44`). При другом расположении задай `DEID_H1_DIR`. Compose подключит каталог только для чтения. Дополнительный слой образа устанавливает spaCy, сама модель остаётся на Mac.
+## Подключение PP-OCR
 
-```bash
-docker compose -f compose.yaml -f compose.h1.yaml up --build -d --wait --wait-timeout 120
-docker compose -f compose.yaml -f compose.h1.yaml exec -T frontend python -c 'import httpx; print(httpx.get("http://api:8000/readyz").raise_for_status().json())'
-```
+Этот шаг необязателен. PP-OCR может лучше работать со сложными дефектами, но не превосходит Tesseract на всех страницах. Для него нужны публичные кириллические веса.
 
-В интерфейсе можно сравнить результат на вымышленном тексте без подписи «Пациент», например `Александр Пушкин посетил Москву.`. Версия использованной модели отображается рядом с результатом. H1 экспериментальный, ручная проверка обязательна в обоих режимах.
-
-Для возврата к B0 запусти обычный `docker compose up --build -d --wait`. Для остановки H1 используй те же два файла с командой `down`.
-
-## Замеры API в Docker
-
-Бенчмарк выполняет по 100 последовательных запросов на формат после трёх прогревочных. TXT и DOCX создаются из одного вымышленного текста. Для OCR передай синтетический PDF без текстового слоя. Отчёт содержит p95 полного HTTP-запроса, p95 внутри API, число ошибок, пропускную способность последовательного прогона и контрольные суммы файлов. Пик памяти cgroup включает запуск API, прогрев и все форматы.
-
-```bash
-docker compose -p medical-deid-perf -f compose.yaml -f compose.benchmark.yaml up --build -d --wait api
-python3 infra/benchmark.py --pdf artifacts/clinical/scans/clinical-001.pdf --output artifacts/perf/b0.json
-docker compose -p medical-deid-perf -f compose.yaml -f compose.benchmark.yaml exec -T api cat /sys/fs/cgroup/memory.peak
-docker compose -p medical-deid-perf -f compose.yaml -f compose.benchmark.yaml down
-```
-
-Для H1 добавь `-f compose.h1.yaml` к командам Compose и укажи `artifacts/perf/h1.json` для отчёта. Порт бенчмарка 18512 открыт только на localhost. Чтобы его заменить, задай `DEID_BENCH_PORT` и передай такой же адрес через `--url`.
-
-## Локальный API
-
-```bash
-make setup
-DEID_TESSDATA="$PWD/artifacts/ocr/tessdata" .venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port 8000
-```
-
-Для OCR нужен Tesseract с языком `rus`. Если язык установлен системно, `DEID_TESSDATA` можно опустить. По умолчанию работает B0 с дополнительными контекстными правилами. Через `DEID_MODEL` можно указать пакет spaCy или локальную экспериментальную модель H1.
-
-```bash
-curl -fsS http://127.0.0.1:8000/healthz
-curl -fsS http://127.0.0.1:8000/readyz
-curl -fsS -F 'file=@artifacts/clinical/scans/clinical-001.pdf' http://127.0.0.1:8000/api/v1/anonymize
-```
-
-Передай синтетический TXT, DOCX, PNG/JPEG или PDF. Ответ содержит исходный и обработанный текст и диапазоны найденных сущностей. Проверь результат вручную перед использованием. API обрабатывает запрос синхронно и не пишет документы или извлечённый текст в логи. Ограничения: 10 МиБ на файл, 5 страниц PDF, 20 Мп на изображение или растр страницы, 20 000 символов, до 32 МиБ и 1000 частей для распакованного DOCX.
-
-Для DOCX извлекаются абзацы и таблицы по порядку документа, затем подключённые колонтитулы. Встроенные изображения, текстовые поля, комментарии, сноски и удалённый текст не извлекаются. При наличии таких элементов интерфейс предупреждает о пропуске. Исходный DOCX остаётся исходником. Результат можно скачать в TXT.
-
-## Веб-интерфейс
-
-Оставь API запущенным. Во втором терминале из корня проекта:
-
-```bash
-make setup
-.venv/bin/streamlit run frontend/app.py --server.address 127.0.0.1 --server.port 8501 --browser.gatherUsageStats false
-```
-
-Открой `http://127.0.0.1:8501`. Вариант «Файл» принимает TXT, DOCX, PDF, PNG и JPEG. Для вставки скопируй текст или сам скриншот, выбери «Буфер обмена», кликни по полю и нажми `⌘V` на Mac или `Ctrl+V`. DOCX и PDF выбирай как файл. После обработки сравни исходник с результатом, внеси правки и отметь проверку для скачивания TXT. Кнопка «Очистить сеанс» сбрасывает загрузку и результат.
-
-URL сервиса настраивается через `DEID_API_URL`, по умолчанию `http://127.0.0.1:8000`. Интерфейс отправляет файл со стороны сервера Streamlit. Для Compose адрес можно заменить на имя сервиса API.
-
-## Результат первой проверки
-
-На пяти примерах для разработки B0 правильно обнаружил 8 из 9 сущностей, лишних находок не было. Пропущено ФИО в косвенном падеже в свободном тексте без подписи поля. Этот пример оставлен для сравнения с NER. Маленький набор проверяет запуск и расчёт метрик. Для приёмки нужен отдельный размеченный тестовый набор.
-
-## Текстовый бенчмарк Meddies
-
-Русская часть [Meddies PII v2](https://huggingface.co/datasets/Meddies/meddies-pii-v2), CC BY-NC 4.0. Импорт закреплён на ревизии и проверяет контрольную сумму исходного файла. Подготовка проверяет границы аннотаций, отбрасывает повреждённые записи и делит типы документов между train и validation. Это проверка переноса на другие форматы, а не случайная выборка. В validation попали два типа: HL7 и журналы портала пациента.
-
-```bash
-make setup
-.venv/bin/python -m modeling.meddies download --source artifacts/meddies/russian.parquet
-.venv/bin/python -m modeling.meddies prepare --source artifacts/meddies/russian.parquet --output artifacts/meddies/prepared
-.venv/bin/python -m modeling.meddies evaluate --input artifacts/meddies/prepared/validation.jsonl --output artifacts/meddies/b0-validation.json
-.venv/bin/python -m modeling.meddies evaluate --input artifacts/meddies/prepared/validation.jsonl --output artifacts/meddies/b1-validation.json --model ru_core_news_sm
-```
-
-Для `prepare` и `evaluate` сеть не нужна после установки зависимостей. Для B1 `make setup` устанавливает spaCy и `ru_core_news_sm` из lock-файла. Можно передать путь к локальной модели через `--model`. В контейнере входные данные можно подключить только для чтения, а отчёт записывать в отдельный том. Исходные и подготовленные данные остаются в `artifacts/`.
-
-На validation B0 дал строгие precision 84,30%, recall 19,35%, F1 31,47% для `PERSON`, `PHONE` и `EMAIL`. Другие классы Meddies и итоговый семиклассовый тест в этот замер не входят.
-
-### Разбор ошибок и дообучение H1
-
-```bash
-.venv/bin/python -m modeling.error_analysis --report artifacts/meddies/b1-validation.json --input artifacts/meddies/prepared/validation.jsonl
-.venv/bin/python -m modeling.train --input artifacts/meddies/prepared/train.jsonl --output artifacts/meddies/h1-seed42 --seed 42 --epochs 1 --limit 800
-.venv/bin/python -m modeling.meddies evaluate --input artifacts/meddies/prepared/validation.jsonl --output artifacts/meddies/h1-validation.json --model artifacts/meddies/h1-seed42
-```
-
-Для H1 берём 800 записей из train после перемешивания с seed 42. Если ФИО не совпадает с границами токенов, начинается или заканчивается пробельным токеном либо пересекается с другим ФИО, запись пропускается и учитывается в `experiment.json`. Обновляются только компоненты `tok2vec` и `ner`. Разбор ошибок выводит счётчики по типам документов и классам, без текста. Обучение и оценка работают без сети после установки окружения и подготовки данных.
-
-### Отдельная проверка на учебных медбланках
-
-Из четырёх шаблонов генерируются 200 размеченных текстов, включая 20 без персональных данных. Для первых 100 документов создаются PNG и ухудшенные JPEG. Для первых пяти есть также PDF с изображением страницы, пригодные для будущей проверки загрузки. Набор не использовался при обучении Meddies. Его шаблоны и синтетические значения ограничивают переносимость результатов.
-
-```bash
-make setup
-.venv/bin/python -m modeling.clinical_test --root artifacts/clinical generate --font '/System/Library/Fonts/Supplemental/Arial.ttf'
-.venv/bin/python -m modeling.clinical_test --root artifacts/clinical evaluate --output artifacts/clinical/h1-text-ocr.json --model artifacts/meddies/h1-seed44 --tessdata artifacts/ocr/tessdata
-```
-
-Для Linux или контейнера передай через `--font` доступный TTF со знаками кириллицы. Для воспроизведения тех же растров нужен тот же файл шрифта, его checksum сохраняется в манифесте. Без `--model` оценивается B0, для B1 укажи `ru_core_news_sm`. Флаг `--pages` сокращает OCR-прогон. CER измеряется по тексту после нормализации пробелов. Для полноты скрытия эталонная сущность с потерянными или заменёнными OCR символами считается пропуском OCR. Если символы читаются, но закрыты не все, это пропуск детектора. Автоматическое выравнивание может ошибаться на повторяющихся фрагментах. OCR-прогон оценивает PNG и JPEG.
-
-### Проверка текущих правил API
-
-Чтобы повторить замер качества с текущими правилами и тем же способом OCR, что в API, добавь `--serving`:
-
-```bash
-.venv/bin/python -m modeling.clinical_test --root artifacts/clinical evaluate --serving --tessdata artifacts/ocr/tessdata --output artifacts/clinical/b0-serving.json
-.venv/bin/python -m modeling.clinical_test --root artifacts/clinical evaluate --serving --tessdata artifacts/ocr/tessdata --model artifacts/meddies/h1-seed44 --output artifacts/clinical/h1-serving.json
-```
-
-Этот прогон использует локальный Tesseract. Версия и контрольная сумма языкового файла записываются в отчёт. Учебный набор состоит из четырёх шаблонов и служит для сравнения двух режимов.
-
-## Проверка OCR на русских страницах
-
-Используется [ru-ocr-benchmark-hard](https://huggingface.co/datasets/metrika-labs/ru-ocr-benchmark-hard), конфигурация `pages`, набор `test` (Apache-2.0). Скрипт считает micro-CER: число посимвольных правок, делённое на длину эталонного текста. Перед сравнением нормализуются Unicode и пробелы, регистр и пунктуация сохраняются. Результат показывает качество распознавания страниц. Для оценки скрытия персональных данных нужен отдельный меднабор с разметкой сущностей.
-
-Установи Tesseract, если его ещё нет (`brew install tesseract` на Mac). Из корня проекта:
-
-```bash
-make setup
-mkdir -p artifacts/ocr/tessdata
-curl -fL 'https://huggingface.co/datasets/metrika-labs/ru-ocr-benchmark-hard/resolve/refs%2Fconvert%2Fparquet/pages/test/0000.parquet' -o artifacts/ocr/pages.parquet
-curl -fL 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus.traineddata' -o artifacts/ocr/tessdata/rus.traineddata
-.venv/bin/python -m modeling.ocr_benchmark --download-images --limit 3
-.venv/bin/python -m modeling.ocr_benchmark --download-images
-```
-
-Файл Parquet содержит эталонный текст и ссылки на изображения. Скрипт скачивает изображения по указанной в наборе ревизии и хранит их в `artifacts/ocr/images/`. После скачивания весь прогон можно повторить без сети и без `--download-images`. Каталог `artifacts/` исключён из Git. Отчёт выводится в JSON с версиями и контрольными суммами файлов. При первом запуске общее время включает загрузку изображений.
-
-### Выбор OCR для сканов
-
-В Streamlit поле «Распознавание сканов» выбирает Tesseract или PP-OCRv6
-с кириллическим распознавателем. Выбор применяется к изображениям и сканам PDF.
-
-Для PP-OCR скачайте публичные веса в локальный каталог артефактов:
+macOS, Terminal:
 
 ```bash
 mkdir -p artifacts/ocr
-curl -fL https://huggingface.co/metrika-labs/PP-OCRv6_tiny_rec_cyrillic_onnx/resolve/97605e1/inference.onnx -o artifacts/ocr/ppocrv6-tiny-cyrillic.onnx
-docker compose -f compose.yaml -f compose.h1.yaml -f compose.ocr.yaml up -d --build
+curl -fL 'https://huggingface.co/metrika-labs/PP-OCRv6_tiny_rec_cyrillic_onnx/resolve/97605e1/inference.onnx' -o artifacts/ocr/ppocrv6-tiny-cyrillic.onnx
+shasum -a 256 artifacts/ocr/ppocrv6-tiny-cyrillic.onnx
 ```
 
-Контрольная сумма SHA-256 весов:
-`d804d23767efd82e188f591d77589d213d102a759785436c89ae6afb88721d05`.
-Веса подключаются только для чтения. Для локального Python установите
-`uv sync --extra api --extra neural-ocr` и задайте
-`DEID_PPOCR_MODEL=artifacts/ocr/ppocrv6-tiny-cyrillic.onnx`.
+Windows, PowerShell:
 
-API принимает параметр запроса `ocr_engine=tesseract` или `ocr_engine=ppocr`:
-
-```bash
-curl -f 'http://127.0.0.1:8000/api/v1/anonymize?ocr_engine=ppocr' -F 'file=@sample.png'
+```powershell
+New-Item -ItemType Directory -Force artifacts/ocr | Out-Null
+curl.exe -fL "https://huggingface.co/metrika-labs/PP-OCRv6_tiny_rec_cyrillic_onnx/resolve/97605e1/inference.onnx" -o artifacts/ocr/ppocrv6-tiny-cyrillic.onnx
+Get-FileHash artifacts/ocr/ppocrv6-tiny-cyrillic.onnx -Algorithm SHA256
 ```
 
-Этот адрес используется при локальном запуске API. В Compose API доступен
-внутри сети сервисов. PP-OCR запускается отдельным процессом с общим лимитом
-времени обработки документа. Время первого запуска включает загрузку моделей
-в память. Ошибка загрузки весов возвращает `ocr_unavailable`.
+Ожидаемый SHA-256 — `d804d23767efd82e188f591d77589d213d102a759785436c89ae6afb88721d05`. Если он не совпадает, не подключайте файл.
 
-### Конфигурация эксперимента
+Запуск на обеих системах:
 
-Параметры H1 находятся в `configs/experiments/h1.toml`. Пути в конфигурации
-задаются относительно корня проекта. Подготовьте данные по инструкции выше,
-затем выполните из корня:
-
-```bash
-make experiment PYTHON=.venv/bin/python
+```text
+docker compose -f compose.yaml -f compose.ocr.yaml up --build -d --wait --wait-timeout 180
 ```
 
-Команда обучает модель и оценивает её на validation. Каталог
-`artifacts/experiments/h1-seed42` содержит модель, копию конфигурации,
-метрики, логи этапов и `run.json` со статусом, Git commit и SHA-256 входных данных.
-Для нового прогона укажите новый `EXPERIMENT_OUTPUT`; существующий каталог
-защищён от перезаписи. Другую конфигурацию можно передать через
-`EXPERIMENT_CONFIG`. TOML читается стандартной библиотекой Python 3.12.
+В интерфейсе выберите PP-OCR в поле «Распознавание сканов». H1 для этого не требуется. Веса подключаются только для чтения. При первом обращении RapidOCR может скачать дополнительные модели детекции и ориентации; контейнеру нужен интернет. Первый запрос может занять больше времени.
 
-### Версии данных и моделей
+## Подключение H1
 
-DVC фиксирует подготовленный Meddies, модель H1 seed44 для Compose и
-кириллические веса PP-OCR. Файлы версий находятся в `versions/*.dvc`.
-В проекте используется `core.no_scm` для совместимости с SHA-256 Git.
-Файлы версий коммитятся обычными командами Git.
+H1 — дообученная spaCy для ФИО, используемая вместе с правилами остальных классов. Обученных весов в GitHub нет. Выберите один путь:
 
-На этой машине хранилище находится рядом с проектом в
-`../.medical-deid-dvc`. Настройка адреса локальная:
+1. Получить у автора DVC-хранилище и восстановить артефакты по [инструкции DVC](docs/RUNBOOK.md#версии-данных-и-моделей). Самого `git clone` для восстановления недостаточно, публичный DVC remote не настроен.
+2. Самостоятельно подготовить данные и обучить модель по [инструкции экспериментов](docs/RUNBOOK.md#конфигурация-эксперимента). Для Windows эти расширенные команды удобнее выполнять в WSL2.
 
-```bash
-.venv/bin/dvc remote add --local -d local-store ../.medical-deid-dvc
-make artifacts-pull
-make artifacts-status
+После восстановления авторского выпуска должны существовать `artifacts/releases/h1-20261206/release.json` и файлы модели. Добавьте в `.env` строку `DEID_RELEASE=h1-20261206`, затем:
+
+```text
+docker compose -f compose.yaml -f compose.release.yaml up --build -d --wait --wait-timeout 180
 ```
 
-На другой машине скопируйте это хранилище и задайте его путь той же командой.
-После переключения Git-версии выполните `make artifacts-pull`.
-GitHub хранит файлы версий; доступ к самим артефактам обеспечивает DVC-хранилище.
+Для собственного выпуска задайте его имя. Проверка целостности выполняется при загрузке. PP-OCR можно добавить ещё одним аргументом `-f compose.ocr.yaml` перед `up`. Не запускайте H1, пока файлы модели не подготовлены — Compose намеренно не создаёт пустой каталог вместо модели.
 
-После изменения данных или моделей выполните `.venv/bin/dvc commit versions/<имя>.dvc`,
-затем `.venv/bin/dvc push` и закоммитьте обновлённый файл версии.
+## Подключение LLM
 
-### MLflow
+Для проверки остаточных данных и необязательной нормализации OCR установите [Ollama](https://ollama.com/download) на компьютер. Этот режим требует дополнительной памяти. Скорость зависит от компьютера; на Mac Ollama использует Metal, на Windows — доступное поддерживаемое ускорение.
 
-`make experiment` записывает прогон в локальный MLflow. Сохраняются параметры
-обучения, версии данных, Git commit, общие и поклассовые метрики validation,
-потери по эпохам, модель и логи. Файл `mlflow.json` в каталоге прогона
-содержит его идентификатор. При ошибке прогон получает статус Failed.
+Запустите приложение Ollama, затем в отдельном терминале на любой системе:
 
-```bash
-make experiment PYTHON=.venv/bin/python EXPERIMENT_OUTPUT=artifacts/experiments/h1-tracked
-make mlflow-ui
-```
-
-Открой http://127.0.0.1:5001, эксперимент `medical-deid`.
-Для остановки интерфейса нажми Ctrl+C. База и артефакты лежат в
-`artifacts/mlflow/`. Адрес хранилища и имя эксперимента можно задать
-переменными `MLFLOW_TRACKING_URI` и `MLFLOW_EXPERIMENT_NAME`.
-Запуск без трекинга доступен через `EXPERIMENT_FLAGS=`.
-
-### Выпуск модели для API
-
-Завершённый эксперимент можно выпустить под отдельной версией:
-
-```bash
-make release PYTHON=.venv/bin/python EXPERIMENT_OUTPUT=artifacts/experiments/h1-tracked RELEASE_VERSION=h1-20261206
-DEID_RELEASE=h1-20261206 docker compose -f compose.yaml -f compose.release.yaml up -d --build --wait
-```
-
-Команда сохраняет копию модели в `artifacts/releases/<версия>`.
-В `release.json` записаны версия, параметры исходного прогона, метрики,
-ссылка на MLflow и SHA-256 каждого файла. Повторный выпуск с той же версией
-отклоняется. API проверяет целостность при загрузке и возвращает версию
-в `model_version` и `/readyz`.
-
-Версия фиксируется отдельным DVC-указателем в `versions/`.
-После восстановления артефактов через `make artifacts-pull` задайте
-`DEID_RELEASE` и выполните команду Compose выше. Для возврата к предыдущему
-выпуску задайте его версию и повторите команду. Для прежней H1 seed44:
-
-```bash
-docker compose -f compose.yaml -f compose.h1.yaml up -d --wait
-```
-
-Публикация подтверждает воспроизводимость артефакта и его загрузку.
-Решение о достижении целей качества принимается по результатам оценки.
-
-### Локальный Kubernetes на Mac M1
-
-Используется отдельный kind-кластер `medical-deid` в Docker.
-Для первого запуска нужны Docker Desktop, kubectl и kind для ARM64:
-
-```bash
-mkdir -p artifacts/tooling
-curl -fL https://kind.sigs.k8s.io/dl/v0.33.0/kind-darwin-arm64 -o artifacts/tooling/kind
-chmod +x artifacts/tooling/kind
-./artifacts/tooling/kind create cluster --config infra/k8s/kind.yaml --name medical-deid --kubeconfig artifacts/tooling/kubeconfig --wait 120s
-make artifacts-pull
-make k8s-build
-make k8s-up
-make k8s-status
-make k8s-ui
-```
-
-Интерфейс доступен на http://127.0.0.1:8502, пока работает port-forward.
-API доступен frontend внутри кластера по `http://api:8000`.
-Настройки вынесены в ConfigMap. Секреты этому локальному запуску не требуются.
-Kubeconfig хранится в игнорируемом каталоге артефактов.
-
-В образ API включаются выбранный выпуск H1 и веса PP-OCR.
-Версию можно задать перед сборкой через `DEID_RELEASE`; по умолчанию
-`h1-20261206`. Проверка SHA-256 выпуска выполняется перед сборкой
-и при загрузке API. Для обоих сервисов заданы requests/limits,
-startup/readiness/liveness probes. Один экземпляр каждого сервиса
-рассчитан на локальную учебную нагрузку.
-
-```bash
-kubectl --kubeconfig artifacts/tooling/kubeconfig -n medical-deid logs deployment/api
-make k8s-down
-./artifacts/tooling/kind delete cluster --name medical-deid --kubeconfig artifacts/tooling/kubeconfig
-```
-
-`k8s-down` удаляет приложение из этого кластера.
-Последняя команда удаляет сам учебный кластер.
-
-### Terraform, доставка и откат
-
-Terraform управляет ресурсами из `infra/k8s/app.yaml`.
-Установите Terraform 1.17.3 ARM64 в `artifacts/tooling/terraform`.
-После первого запуска Kubernetes импортируйте существующее приложение:
-
-```bash
-make delivery-init
-```
-
-Команда сохраняет текущие образы под отдельными тегами и импортирует ресурсы
-в Terraform. State, параметры текущего и предыдущего выпусков хранятся локально
-в `artifacts/terraform/`. Этот каталог нужно сохранить вместе с DVC-хранилищем.
-
-После merge или выбора Git tag обновление запускается локально:
-
-```bash
-git switch main
-git pull --ff-only
-make check
-make artifacts-pull
-make deploy
-```
-
-Рабочая копия перед доставкой должна быть закоммичена. Теги образов включают
-Git commit и контрольную сумму выпуска модели. Сборка загружает образы в kind,
-Terraform применяет изменения, затем проверяются rollout и запрос обезличивания.
-При ошибке применения или проверки выполняется возврат к сохранённым образам.
-
-```bash
-make rollback
-```
-
-Команда возвращает предыдущую успешную версию и повторяет проверки.
-Для повторной доставки уже собранного выпуска используются его локальные образы.
-После импорта используйте `make deploy` и `make rollback` для обновлений.
-Прямой `k8s-up` предназначен для первоначального развёртывания.
-Автоматического запуска доставки в GitHub пока нет.
-
-### Prometheus и Grafana
-
-Мониторинг разворачивается через Terraform вместе с `make deploy`.
-Prometheus собирает `/metrics` API раз в 10 секунд.
-Grafana получает источник данных и дашборд Medical de-identification
-из ConfigMap автоматически.
-
-```bash
-make grafana-ui
-# В другом терминале
-make prometheus-ui
-```
-
-Grafana доступна на http://127.0.0.1:3000, Prometheus — http://127.0.0.1:9090.
-Локальная Grafana открывает анонимный просмотр дашборда с ролью Viewer.
-Доступ с Mac идёт через port-forward на loopback.
-
-Дашборд показывает доступность API, частоту запросов, ошибки HTTP,
-p95 задержки, найденные типы сущностей, распределение длины текста,
-число OCR-документов и память процесса API. Содержимое документов,
-имена файлов и идентификаторы запросов в метрики не включаются.
-Эти агрегаты описывают работу системы, качество обезличивания оценивается
-отдельными размеченными тестами.
-
-В Prometheus заданы правила DeidAPIDown (1 минута недоступности),
-DeidHighErrorRate (больше 5% серверных ошибок в течение 2 минут)
-и DeidSlowRequests (p95 больше 10 секунд в течение 2 минут).
-Их состояние видно на странице Alerts. Внешние уведомления пока не настроены.
-Для данных Prometheus и Grafana выделены PVC по 1 ГиБ, история Prometheus —
-7 дней. Удаление namespace или kind-кластера удаляет локальное хранилище.
-
-### Поиск запроса в логах
-
-Streamlit создаёт `request_id` и передаёт его в заголовке `X-Request-ID`.
-API возвращает тот же идентификатор в заголовке и JSON, включая ошибки.
-При прямом вызове можно передать 32 строчные шестнадцатеричные цифры;
-некорректный идентификатор заменяется новым.
-
-События frontend: `request_sent`, `response_received`,
-`request_transport_error`. События API: `request_started`,
-`inference_completed`, `request_failed`, `request_finished`.
-В логах сохраняются технические поля и идентификатор запроса.
-
-```bash
-kubectl --kubeconfig artifacts/tooling/kubeconfig -n medical-deid logs deployment/frontend --since=10m | rg '<request_id>'
-kubectl --kubeconfig artifacts/tooling/kubeconfig -n medical-deid logs deployment/api --since=10m | rg '<request_id>'
-```
-
-Идентификатор виден в результате обработки и сообщении об ошибке интерфейса.
-Он служит для связи событий, в метрики Prometheus не добавляется.
-
-### LLM-контроль и нормализация OCR
-
-Используется установленная локальная Qwen3 8B через Ollama на Mac:
-
-```bash
-ollama serve
-# В другом терминале, если модели ещё нет
+```text
 ollama pull qwen3:8b
-make llm-ui
+ollama list
 ```
 
-В Kubernetes адрес Ollama задаётся в ConfigMap через `DEID_LLM_URL`
-(`http://host.docker.internal:11434`), модель — `DEID_LLM_MODEL`,
-тайм-аут — `DEID_LLM_TIMEOUT`. Ollama использует ресурсы Mac, включая Metal.
-Прямой локальный API можно настроить этими же переменными.
+Если Ollama не запущена как приложение или служба, выполните `ollama serve` и оставьте терминал открытым. Второй сервер одновременно запускать не нужно.
 
-После OCR кнопка «Предложить нормализацию OCR через LLM» показывает исходник,
-предложенный текст и diff. Изменения чисел и маркеров скрытия отклоняются.
-Применение запускает обезличивание заново. Исходный OCR остаётся в сеансе.
+Из корня проекта:
 
-Для результата доступна кнопка «Проверить остаточные данные с LLM».
-Предложения содержат проверенные диапазоны точных цитат. Их можно принять,
-скрыть и запустить проверку повторно. При изменении текста старые предложения
-теряют актуальность. Оценка «полезны/ошибочны» записывается как feedback.
+```text
+docker compose -f compose.yaml -f compose.llm.yaml up --build -d --wait --wait-timeout 180
+```
 
-LLM ограничена 4000 символами входа, размером ответа и временем обработки.
-Одновременно выполняется один вызов на процесс API. Невалидный ответ,
-неоднозначная/выдуманная цитата, пересекающиеся диапазоны отклоняются.
-Промпты в `backend/prompts/` версионируются и отделяют инструкции от документа.
-Инструкции внутри документа рассматриваются как данные. Решение о применении
-правок принимает пользователь, качество медицинского текста проверяется вручную.
+API обращается к Ollama на компьютере через `host.docker.internal:11434`, который доступен в Docker Desktop на macOS и Windows. Проверка связи:
 
-MLflow LLMOps доступен на http://127.0.0.1:5002, эксперимент `deid-llm`.
-В Runs и Traces сохраняются версия и текст системного промпта, модель,
-request_id, задержка, количество токенов, число находок и feedback.
-Документы и цитаты в телеметрию не записываются. External API cost равна нулю
-для локального runtime; стоимость ресурсов Mac отдельно не рассчитывается.
-SQLite и артефакты хранятся на PVC `llm-traces`.
+```text
+docker compose exec -T frontend python -c "import httpx; r=httpx.get('http://host.docker.internal:11434/api/tags'); r.raise_for_status(); print(r.json())"
+```
 
-Версионный синтетический evaluation-набор и его запуск:
+Если запрос не проходит, проверьте настройки Ollama и брандмауэра. При необходимости разрешите Ollama слушать `0.0.0.0:11434` через `OLLAMA_HOST=0.0.0.0:11434` и перезапустите её; доступ к порту ограничьте локальным компьютером/Docker. Настройка переменной для приложения отличается на Mac и Windows — см. [официальную инструкцию Ollama](https://docs.ollama.com/faq#how-do-i-configure-ollama-server).
+
+Нормализация показывает исходник и изменения, а review предлагает фрагменты для скрытия. Правки применяет пользователь. LLM может ошибочно предложить скрыть медицинские данные. Базовое обезличивание не требует LLM.
+
+PP-OCR и H1 подключаются дополнительными `-f compose.ocr.yaml` и `-f compose.release.yaml` перед `up`. **Для логов, перезапуска и остановки используйте тот же набор `-f`, что при запуске.** Для возврата к базовому режиму остановите текущий набор через `down`, затем выполните обычный запуск из начала README.
+
+В простом Compose-режиме LLM-телеметрия хранится во временном каталоге контейнера и теряется при его пересоздании. Постоянное хранилище MLflow и интерфейс LLMOps предусмотрены в расширенном Kubernetes-режиме.
+
+## Настройки
+
+`.env` используется Compose для подстановки переменных. Он не передаёт автоматически любые переменные внутрь контейнеров — это делают соответствующие `compose*.yaml`.
+
+| Переменная | Где действует | По умолчанию / назначение |
+|---|---|---|
+| `DEID_UI_PORT` | Compose | `8501`, порт интерфейса |
+| `DEID_RELEASE` | `compose.release.yaml` | Обязательное имя подготовленного выпуска |
+| `DEID_H1_DIR` | `compose.h1.yaml` | Путь к модели без release, режим для разработки |
+| `DEID_LLM_URL` | LLM overlay / локальный API | В overlay адрес Ollama на компьютере |
+| `DEID_LLM_MODEL` | LLM overlay / локальный API | `qwen3:8b` |
+| `DEID_LLM_TIMEOUT` | LLM overlay / локальный API | `90` секунд |
+| `DEID_API_URL` | Локальный frontend | `http://127.0.0.1:8000`; в Compose настроен автоматически |
+| `DEID_MODEL` | Локальный API | Без значения используются правила B0 |
+| `DEID_TESSDATA` | Локальный API | Необязательный каталог `rus.traineddata` |
+| `DEID_PPOCR_MODEL` | Локальный API | Путь к кириллической ONNX-модели |
+
+Пароли и ключи в Git не добавляйте. Для базового запуска секреты не нужны.
+
+## Разработка без Docker
+
+Этот вариант требует Python **3.12**, [uv](https://docs.astral.sh/uv/getting-started/installation/) и для OCR — Tesseract с языком `rus`. На Windows установите Tesseract отдельно, добавьте его каталог в PATH и проверьте `tesseract --list-langs`. Либо используйте Docker, где русский OCR уже установлен. На Mac Tesseract можно установить через Homebrew, а `rus.traineddata` скачать по расширенной инструкции OCR.
+
+Если Tesseract установлен, но `rus` отсутствует в списке языков, скачайте языковой файл.
+
+macOS:
 
 ```bash
-DEID_LLM_URL=http://127.0.0.1:11434 make llm-evaluate
+mkdir -p artifacts/ocr/tessdata
+curl -fL 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus.traineddata' -o artifacts/ocr/tessdata/rus.traineddata
+export DEID_TESSDATA="$PWD/artifacts/ocr/tessdata"
 ```
 
-Отчёт находится в `artifacts/llm/evaluation.json`.
+Windows, PowerShell:
 
-Версии промптов выбираются через `DEID_REVIEW_PROMPT` (`review-v1`, `review-v2` или
-`review-v3`) и `DEID_NORMALIZE_PROMPT` (`normalize-v1`).
-В каждом ответе, MLflow run и trace фиксируются имя версии и SHA-256 текста.
-Старые файлы сохраняются. Новые изменения промпта оформляются новой версией.
-
-В MLflow Prompt Registry зарегистрированы `deid-review/1`,
-`deid-review/2` и `deid-normalize/1`. При регистрации проверяется,
-что существующая версия содержит тот же текст.
-MLflow-контейнер ограничен 1536 МиБ, job executor отключён.
-На небольшом наборе разработки текущий промпт прошёл 7 из 8 проверок;
-общая полнота обезличивания с LLM отдельно ещё не измерена.
-
-Review-v3 исключает уже скрытые маркеры и уточняет поиск искажённых OCR email.
-
-### Проверка секретов
-
-Для аудита используется Gitleaks 8.30.1. Бинарный файл для macOS ARM64
-из официального release помещается в `artifacts/tooling/gitleaks`.
-
-```bash
-make secrets
+```powershell
+New-Item -ItemType Directory -Force artifacts/ocr/tessdata | Out-Null
+curl.exe -fL "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus.traineddata" -o artifacts/ocr/tessdata/rus.traineddata
+$env:DEID_TESSDATA = (Resolve-Path artifacts/ocr/tessdata).Path
 ```
 
-Команда проверяет все доступные Git refs и текущие отслеживаемые файлы,
-редактирует найденные значения в отчётах и завершает работу с ошибкой
-при новых срабатываниях. Отчёты сохраняются в `artifacts/tooling/secrets-*.json`.
-Два исторических срабатывания на URL внутреннего smoke-теста разобраны
-в `.gitleaksignore`; текущая строка имеет точечную аннотацию.
-Локальные `.env*`, kubeconfig, Terraform state и конфигурация DVC remote
-исключены из Git. Пример `.env.example` разрешён.
+Переменная действует в текущем терминале — запускайте API в нём. Сам исполняемый файл `tesseract` также должен быть доступен через PATH.
 
-### Общее сравнение конвейеров
+Одинаковая установка Python-окружения на macOS и Windows:
 
-`configs/experiments/final.toml` задаёт 20 учебных бланков из разных частей
-набора. Каждый оценивается в PNG и ухудшенном JPEG. Сравниваются B0/Tesseract,
-H1/Tesseract, H1/PP-OCR и H1/PP-OCR с нормализацией, review либо обоими этапами.
-
-```bash
-DEID_LLM_URL=http://127.0.0.1:11434 make compare-final
+```text
+uv python install 3.12
+uv sync --locked --extra ocr --extra ner --extra api --extra ui --extra neural-ocr
+uv run --locked --inexact python -m unittest discover -s tests -v
 ```
 
-Каталог вывода должен быть новым; его можно задать через `COMPARISON_OUTPUT`.
-В нём сохраняются конфигурация, промежуточный прогресс и `report.json`
-с происхождением данных, метриками и временем. Используются функции serving.
-OCR выполняется один раз для изображения/движка, повторные варианты используют
-тот же результат и измеренное время этапа. LLM-review одинакового текста
-также разделяет ответ между вариантами.
+Затем API в первом терминале:
 
-Автоматически применяются все валидные предложения LLM, чтобы измерить их
-потенциальный эффект. Продуктовый интерфейс по-прежнему требует ручного принятия.
-Ошибки LLM учитываются отдельно, при них остаётся результат основного детектора.
-Полнота полного скрытия считается строго относительно исходной разметки;
-потери OCR остаются ошибками. Доля скрытых сохранившихся символов персональных
-данных приводится отдельно. Лишнее скрытие и потери неперсонального текста
-измеряются по посимвольному выравниванию, семантическую сохранность они не доказывают.
-Это набор разработки, использованный в error analysis; независимую клиническую
-оценку он не заменяет. Время измеряется локально на Mac после загрузки модели.
+```text
+uv run --locked --inexact uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
 
+Интерфейс во втором терминале, из той же директории:
 
-### Результаты общего сравнения
+```text
+uv run --locked --inexact streamlit run frontend/app.py --server.address 127.0.0.1 --server.port 8501 --browser.gatherUsageStats false
+```
 
-| Вариант | Полное скрытие PNG | Полное скрытие JPEG | Медиана этапов, с | Лишнее скрытие PNG/JPEG |
-|---|---:|---:|---:|---:|
-| B0 + Tesseract | 78.57% | 75.89% | 0.34 | 0.00% / 0.00% |
-| H1 + Tesseract | 85.71% | 82.14% | 0.36 | 0.00% / 0.00% |
-| H1 + PP-OCR | 85.71% | 84.82% | 1.61 | 0.00% / 0.00% |
-| H1 + PP-OCR + нормализация | 87.50% | 88.39% | 11.34 | 0.00% / 0.00% |
-| H1 + PP-OCR + review | 87.50% | 86.61% | 2.43 | 0.64% / 0.00% |
-| H1 + PP-OCR + нормализация + review | 89.29% | 90.18% | 12.35 | 0.64% / 0.00% |
+API-документация — [http://localhost:8000/docs](http://localhost:8000/docs). Для проверки создайте `sample.txt` в UTF-8 с вымышленным текстом из примера. На macOS используйте `curl`, на Windows — **`curl.exe`**, чтобы не вызвать PowerShell alias:
 
-Сравнение выполнено локально на Mac на 20 учебных бланках, каждый в PNG и ухудшенном JPEG (40 изображений, 240 результатов). В эксперименте автоматически применялись все валидные предложения LLM. В интерфейсе принятие ручное.
+```text
+curl.exe -f http://localhost:8000/healthz
+curl.exe -f http://localhost:8000/readyz
+curl.exe -f -F "file=@sample.txt" http://localhost:8000/api/v1/anonymize
+```
 
-На обоих форматах цель 90% ещё не подтверждена: PNG полного контура — 89,29%, JPEG — 90,18%. В одном чистом бланке LLM ошибочно предложила скрыть дату исследования 18.11.2026 и показатель глюкозы 5,4 ммоль/л как BIRTH_DATE. Это дало лишнее скрытие 0,64% на PNG. Доля исходных неперсональных символов, потерянных из-за OCR или скрытия: H1/Tesseract 0,96% PNG и 4,47% JPEG; H1/PP-OCR 0,32% и 0,26%; полный контур 0,96% и 0,26%.
+На macOS в этих трёх командах замените `curl.exe` на `curl`. API принимает также DOCX, PDF и изображения. Остановка каждого локального процесса — Ctrl+C. Без доступного русского Tesseract readiness/OCR могут не пройти, поэтому установку OCR нужно завершить до проверки.
 
-LLM-отказы на этом прогоне отсутствовали. Набор уже использовался при разработке и error analysis. Семантическая сохранность медицинского текста и обобщение на новые клинические документы отдельно не подтверждены. Нормализация и review остаются опциональными.
+Полная проверка разработки на Mac или в WSL2 — `make check`, установка hooks — `make hooks`. В обычном PowerShell тот же набор проверок выполняется напрямую:
+
+```text
+uv run --locked --inexact ruff check backend frontend infra modeling tests
+uv run --locked --inexact ruff format --check backend frontend infra modeling tests
+uv run --locked --inexact coverage run -m unittest discover -s tests -v
+uv run --locked --inexact coverage report
+```
+
+GitHub Actions отложен; проверки запускаются локально. Правила веток и слияния — [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Ограничения и результаты
+
+Файл — до 10 МиБ, PDF — до 5 страниц, растр — до 20 мегапикселей, извлечённый текст — до 20 000 символов. Для DOCX дополнительно ограничены распакованный размер и число частей; изображения и сложные элементы DOCX могут быть пропущены с предупреждением. Рукописи, лица, подписи, QR-коды и косвенные идентификаторы не входят в покрытие первой версии. Документы и цитаты не записываются в технические логи.
+
+На внешнем OCR-наборе ru-ocr-benchmark-hard (145 изображений) CER составил 24,46% для Tesseract PSM 3, 20,01% для PSM 6 и 19,41% для текущего PP-OCR. При этом на обычных сканах CER — 8,52%, 7,11% и 16,48% соответственно. Меньше CER — лучше. Это общий OCR-бенчмарк, а не оценка удаления персональных данных из реальных медицинских документов.
+
+На 40 синтетических изображениях разработки полнота скрытия PNG/JPEG:
+
+| Вариант | PNG | JPEG |
+|---|---:|---:|
+| B0 + Tesseract | 78,57% | 75,89% |
+| H1 + Tesseract | 85,71% | 82,14% |
+| H1 + PP-OCR | 85,71% | 84,82% |
+| H1 + PP-OCR + нормализация + review | 89,29% | 90,18% |
+
+LLM дала ложные предложения по дате исследования и глюкозе. Цели качества в целом не подтверждены; независимой клинической валидации нет. Подробные результаты и процедуры — в [расширенной инструкции](docs/RUNBOOK.md#результаты-общего-сравнения).
+
+## Если не запускается
+
+| Симптом | Что проверить |
+|---|---|
+| `docker` не найден | Установка Docker Desktop и новый терминал после установки |
+| Cannot connect to Docker daemon | Docker Desktop запущен; на Windows включены Linux containers / WSL2 |
+| Порт занят | `DEID_UI_PORT=8503` в `.env`, повторный запуск, адрес с новым портом |
+| Сборка не скачивает зависимости | Интернет, доступ к Docker Hub, GitHub и реестрам пакетов; подробности в выводе сборки |
+| API unhealthy | `docker compose logs --tail=100 api`; для H1 проверьте каталог и целостность модели |
+| `localhost:8000` не отвечает | В Compose этот порт не опубликован; используйте UI или локальный API |
+| PP-OCR недоступен | Overlay OCR подключён, файл весов существует и checksum совпадает, доступны дополнительные модели |
+| LLM недоступна | Overlay LLM подключён, Ollama запущена, `qwen3:8b` скачана, доступен `host.docker.internal:11434` |
+| `dvc pull` не скачивает модели | Нужен отдельно полученный DVC store и настроенный local remote |
+| Вместо изображения вставляется путь | Скопируйте само изображение/скриншот либо загрузите файл через «Файл» |
+
+Для обращения с ошибкой приложите команду запуска и технический лог. Исходные медицинские документы и их содержимое в issue не публикуйте.
