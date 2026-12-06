@@ -292,7 +292,9 @@ spec:
         - --workers
         - '1'
         - --allowed-hosts
-        - '*'
+        - llmflow:5000,localhost:5002,127.0.0.1:5002
+        - --default-artifact-root
+        - /llm/artifacts
         ports:
         - containerPort: 5000
         resources:
@@ -301,7 +303,7 @@ spec:
             memory: 256Mi
           limits:
             cpu: '1'
-            memory: 768Mi
+            memory: 1536Mi
         volumeMounts:
         - name: llm
           mountPath: /llm
@@ -309,8 +311,16 @@ spec:
           httpGet:
             path: /health
             port: 5000
+            httpHeaders:
+            - name: Host
+              value: llmflow:5000
           initialDelaySeconds: 10
           periodSeconds: 5
+        env:
+        - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION
+          value: 'false'
+        - name: MLFLOW_DISABLE_AGENT_HINT
+          value: '1'
       volumes:
       - name: llm
         persistentVolumeClaim:
