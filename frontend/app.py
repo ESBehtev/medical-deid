@@ -1,10 +1,18 @@
 import base64
 import hashlib
+import json
+import logging
+import time
 import os
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import streamlit as st
+from streamlit.logger import get_logger
+
+LOGGER = get_logger("medical_deid")
+LOGGER.setLevel(logging.INFO)
 
 MAX_BYTES = 10 * 1024 * 1024
 API_URL = os.getenv("DEID_API_URL", "http://127.0.0.1:8000").rstrip("/")
@@ -40,11 +48,44 @@ def pasted_upload(payload):
 
 
 def request_anonymization(upload, ocr_engine="tesseract"):
-    response = httpx.post(
-        f"{API_URL}/api/v1/anonymize",
-        files={"file": upload},
-        params={"ocr_engine": ocr_engine},
-        timeout=httpx.Timeout(45, connect=3),
+    request_id = uuid4().hex
+    started = time.monotonic()
+    LOGGER.info(
+        json.dumps(
+            {"component": "frontend", "event": "request_sent", "request_id": request_id}
+        )
+    )
+    try:
+        response = httpx.post(
+            f"{API_URL}/api/v1/anonymize",
+            headers={"X-Request-ID": request_id},
+            files={"file": upload},
+            params={"ocr_engine": ocr_engine},
+            timeout=httpx.Timeout(45, connect=3),
+        )
+    except httpx.RequestError:
+        LOGGER.info(
+            json.dumps(
+                {
+                    "component": "frontend",
+                    "event": "request_transport_error",
+                    "request_id": request_id,
+                }
+            )
+        )
+        raise ValueError(
+            f"API недоступен или не успел ответить. Запрос {request_id}."
+        ) from None
+    LOGGER.info(
+        json.dumps(
+            {
+                "component": "frontend",
+                "event": "response_received",
+                "request_id": request_id,
+                "status": response.status_code,
+                "processing_ms": round((time.monotonic() - started) * 1000),
+            }
+        )
     )
     if response.is_error:
         try:
@@ -53,6 +94,7 @@ def request_anonymization(upload, ocr_engine="tesseract"):
             code = None
         raise ValueError(
             ERRORS.get(code, f"API вернул ошибку HTTP {response.status_code}.")
+            + f" Запрос {request_id}."
         )
     return response.json()
 
