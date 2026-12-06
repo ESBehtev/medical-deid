@@ -87,3 +87,8 @@ llm-ui:
 .PHONY: secrets
 secrets:
 	.venv/bin/python -m infra.audit_secrets
+
+.PHONY: compare-final
+COMPARISON_OUTPUT ?= artifacts/comparison/final
+compare-final:
+	.venv/bin/python -m modeling.final_compare --output $(COMPARISON_OUTPUT)

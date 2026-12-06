@@ -1,0 +1,6 @@
+dataset = "artifacts/clinical"
+model = "artifacts/releases/h1-20261206"
+ppocr_model = "artifacts/ocr/ppocrv6-tiny-cyrillic.onnx"
+llm_model = "qwen3:8b"
+tessdata = "artifacts/ocr/tessdata"
+case_ids = [1, 2, 3, 4, 10, 26, 27, 28, 29, 30, 51, 52, 53, 54, 60, 76, 77, 78, 79, 80]
