@@ -28,7 +28,12 @@ class Correlation:
             incoming if re.fullmatch(r"[a-f0-9]{32}", incoming) else uuid4().hex
         )
         scope.setdefault("state", {})["request_id"] = request_id
-        tracked = scope["path"] == "/api/v1/anonymize"
+        tracked = scope["path"] in {
+            "/api/v1/anonymize",
+            "/api/v1/review",
+            "/api/v1/normalize",
+            "/api/v1/review/feedback",
+        }
         started, status, response_started = time.monotonic(), 500, False
         if tracked:
             LOGGER.info(
@@ -50,6 +55,12 @@ class Correlation:
                     for key, value in message.get("headers", [])
                     if key.lower() != b"x-request-id"
                 ] + [(b"x-request-id", request_id.encode())]
+                if tracked:
+                    message["headers"] = [
+                        (key, value)
+                        for key, value in message["headers"]
+                        if key.lower() != b"cache-control"
+                    ] + [(b"cache-control", b"no-store")]
             await send(message)
 
         try:

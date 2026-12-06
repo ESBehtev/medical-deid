@@ -77,3 +77,9 @@ grafana-ui:
 	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/grafana 3000:3000 --address 127.0.0.1
 prometheus-ui:
 	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/prometheus 9090:9090 --address 127.0.0.1
+
+.PHONY: llm-evaluate llm-ui
+llm-evaluate:
+	.venv/bin/python -m modeling.llm_evaluate
+llm-ui:
+	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/llmflow 5002:5000 --address 127.0.0.1

@@ -1,3 +1,4 @@
+import difflib
 import base64
 import hashlib
 import json
@@ -158,6 +159,8 @@ def main():
         st.session_state.pop("result", None)
         st.session_state.pop("edited", None)
         st.session_state.pop("confirmed", None)
+        st.session_state.pop("normalization", None)
+        st.session_state.pop("ocr_original", None)
 
     if st.button("Обезличить", type="primary", disabled=upload is None):
         st.session_state.pop("result", None)
@@ -177,6 +180,58 @@ def main():
                 st.session_state.edited = data["anonymized_text"]
 
     if data := st.session_state.get("result"):
+        if (
+            "ocr_may_miss_text" in data["warnings"]
+            or "ocr_original" in st.session_state
+        ):
+            if st.button("Предложить нормализацию OCR через LLM"):
+                source = st.session_state.get("ocr_original", data["extracted_text"])
+                try:
+                    with st.spinner("Нормализую OCR-текст…"):
+                        response = httpx.post(
+                            f"{API_URL}/api/v1/normalize",
+                            json={"text": source},
+                            headers={"X-Request-ID": uuid4().hex},
+                            timeout=110,
+                        )
+                        response.raise_for_status()
+                        st.session_state.normalization = (
+                            source,
+                            response.json()["normalized_text"],
+                        )
+                except (httpx.HTTPError, ValueError):
+                    st.error(
+                        "Нормализация недоступна или проверка сохранности данных не пройдена."
+                    )
+            if proposed := st.session_state.get("normalization"):
+                source, normalized = proposed
+                st.text_area("Исходный OCR", source, disabled=True)
+                st.text_area("Предложенная нормализация", normalized, disabled=True)
+                st.code(
+                    "\n".join(
+                        difflib.unified_diff(
+                            source.splitlines(),
+                            normalized.splitlines(),
+                            fromfile="OCR",
+                            tofile="Нормализация",
+                            lineterm="",
+                        )
+                    ),
+                    language="diff",
+                )
+                if st.button("Применить нормализацию и обезличить заново"):
+                    try:
+                        updated = request_anonymization(
+                            ("normalized.txt", normalized.encode())
+                        )
+                        st.session_state.ocr_original = source
+                        st.session_state.result = updated
+                        st.session_state.edited = updated["anonymized_text"]
+                        st.session_state.pop("llm_review", None)
+                        st.session_state.pop("confirmed", None)
+                        st.rerun()
+                    except (httpx.HTTPError, ValueError) as exc:
+                        st.error(str(exc))
         st.subheader("Проверка результата")
         st.warning(
             "Проверь, что не осталось персональных данных и сохранился нужный текст."
@@ -197,12 +252,72 @@ def main():
                 "Извлечённый текст", data["extracted_text"], disabled=True, height=300
             )
         with edited:
+            if "pending_edit" in st.session_state:
+                st.session_state.edited = st.session_state.pop("pending_edit")
             text = st.text_area(
                 "Результат для правки",
                 key="edited",
                 height=300,
                 on_change=lambda: st.session_state.pop("confirmed", None),
             )
+        if st.button("Проверить остаточные данные с LLM"):
+            with st.spinner("Проверяю текст…"):
+                try:
+                    result = httpx.post(
+                        f"{API_URL}/api/v1/review",
+                        json={"text": text},
+                        headers={"X-Request-ID": uuid4().hex},
+                        timeout=110,
+                    )
+                    result.raise_for_status()
+                    st.session_state.llm_review = (text, result.json())
+                except (httpx.HTTPError, ValueError):
+                    st.error("LLM-проверка недоступна или вернула невалидный ответ.")
+        saved_review = st.session_state.get("llm_review")
+        if saved_review and saved_review[0] == text:
+            review_data = saved_review[1]
+            st.caption("Предложения LLM для ручной проверки")
+            for finding in review_data["findings"]:
+                st.write(finding["type"], text[finding["start"] : finding["end"]])
+            if review_data["findings"] and st.button("Скрыть предложенные фрагменты"):
+                revised = text
+                for finding in sorted(
+                    review_data["findings"],
+                    key=lambda item: item["start"],
+                    reverse=True,
+                ):
+                    revised = (
+                        revised[: finding["start"]]
+                        + "["
+                        + finding["type"]
+                        + "]"
+                        + revised[finding["end"] :]
+                    )
+                st.session_state.pending_edit = revised
+                st.session_state.pop("llm_review", None)
+                st.session_state.pop("confirmed", None)
+                st.rerun()
+            if not review_data["findings"]:
+                st.info(
+                    "LLM не нашла подозрительных фрагментов. Проверь результат вручную."
+                )
+            for accepted, label in (
+                (True, "Предложения полезны"),
+                (False, "Предложения ошибочны"),
+            ):
+                if st.button(label):
+                    try:
+                        httpx.post(
+                            f"{API_URL}/api/v1/review/feedback",
+                            json={
+                                "run_id": review_data["run_id"],
+                                "accepted": accepted,
+                            },
+                            timeout=5,
+                        ).raise_for_status()
+                        st.success("Оценка сохранена.")
+                    except httpx.HTTPError:
+                        st.error("Оценку сохранить не удалось.")
         reviewed = st.checkbox("Я проверил результат", key="confirmed")
         st.download_button(
             "Скачать TXT",
