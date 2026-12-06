@@ -21,7 +21,7 @@ def example_records():
         yield case, text, gold
 
 
-def evaluate(records=None, target_types=None):
+def evaluate(records=None, target_types=None, detector=detect):
     totals = Counter()
     categories = {}
     errors = []
@@ -31,7 +31,7 @@ def evaluate(records=None, target_types=None):
         totals["documents"] += 1
         predicted = {
             span
-            for span in detect(text)
+            for span in detector(text)
             if target_types is None or span.type in target_types
         }
         masked = {

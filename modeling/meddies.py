@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import shutil
+import time
 from collections import Counter
 from pathlib import Path
 from urllib.request import urlopen
@@ -133,13 +134,24 @@ def main():
     score = commands.add_parser("evaluate")
     score.add_argument("--input", type=Path, required=True)
     score.add_argument("--output", type=Path, required=True)
+    score.add_argument("--model", help="spaCy package or local pipeline path for B1/H1")
     args = parser.parse_args()
     if args.command == "download":
         download(args.source)
     elif args.command == "prepare":
         print(json.dumps(prepare(args.source, args.output), indent=2))
     else:
-        result = evaluate(records(args.input), set(LABELS.values()))
+        options = {}
+        model = None
+        if args.model:
+            from modeling.ner import load_detector
+
+            options["detector"], model = load_detector(args.model)
+        started = time.monotonic()
+        result = evaluate(records(args.input), set(LABELS.values()), **options)
+        result["model"] = model
+        result["input_sha256"] = hashlib.sha256(args.input.read_bytes()).hexdigest()
+        result["evaluation_seconds"] = round(time.monotonic() - started, 3)
         # The corpus annotates other identifiers outside our three-class scope.
         del result["extra_redaction"]
         args.output.parent.mkdir(parents=True, exist_ok=True)

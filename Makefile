@@ -5,7 +5,7 @@ UV ?= $(if $(wildcard artifacts/tooling/uv),./artifacts/tooling/uv,uv)
 export UV_CACHE_DIR ?= $(CURDIR)/artifacts/tooling/cache
 
 setup:
-	$(UV) sync --locked --extra ocr
+	$(UV) sync --locked --extra ocr --extra ner
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v
