@@ -33,6 +33,28 @@ class ReviewInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
+def register_prompts():
+    from mlflow.genai import load_prompt, register_prompt
+
+    for path in sorted(PROMPTS.glob("*-v*.txt")):
+        family, version = path.stem.rsplit("-v", 1)
+        name = "deid-" + family
+        template = path.read_text()
+        stored = load_prompt(name, version=int(version), allow_missing=True)
+        if stored is None:
+            stored = register_prompt(
+                name=name,
+                template=template,
+                commit_message=path.stem,
+                tags={
+                    "file_version": path.stem,
+                    "sha256": hashlib.sha256(template.encode()).hexdigest(),
+                },
+            )
+        if str(stored.version) != version or stored.template != template:
+            raise ValueError("prompt_version_conflict")
+
+
 @contextmanager
 def safe_span():
     import mlflow
@@ -73,6 +95,7 @@ def review(text, request_id, task="review"):
         raise ValueError("review_busy")
     started = time.monotonic()
     try:
+        register_prompts()
         client = MlflowClient()
         experiment = client.get_experiment_by_name("deid-llm")
         experiment_id = (
@@ -94,6 +117,7 @@ def review(text, request_id, task="review"):
                     "request_id": request_id,
                     "prompt_version": prompt_version,
                     "prompt_sha256": prompt_sha256,
+                    "prompt_uri": "prompts:/deid-" + prompt_version.replace("-v", "/"),
                 }
             )
             model = os.getenv("DEID_LLM_MODEL", "qwen3:8b")
@@ -115,6 +139,8 @@ def review(text, request_id, task="review"):
                         "model": model,
                         "prompt_version": prompt_version,
                         "prompt_sha256": prompt_sha256,
+                        "prompt_uri": "prompts:/deid-"
+                        + prompt_version.replace("-v", "/"),
                     }
                 )
                 payload = {
@@ -209,6 +235,7 @@ def review(text, request_id, task="review"):
                 "model": model,
                 "prompt_version": prompt_version,
                 "prompt_sha256": prompt_sha256,
+                "prompt_uri": "prompts:/deid-" + prompt_version.replace("-v", "/"),
                 "usage": usage,
             }
             if task == "normalize":
