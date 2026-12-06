@@ -55,6 +55,12 @@ class Correlation:
                     for key, value in message.get("headers", [])
                     if key.lower() != b"x-request-id"
                 ] + [(b"x-request-id", request_id.encode())]
+                if tracked:
+                    message["headers"] = [
+                        (key, value)
+                        for key, value in message["headers"]
+                        if key.lower() != b"cache-control"
+                    ] + [(b"cache-control", b"no-store")]
             await send(message)
 
         try:
