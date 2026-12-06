@@ -269,7 +269,15 @@ def main():
                         headers={"X-Request-ID": uuid4().hex},
                         timeout=110,
                     )
-                    result.raise_for_status()
+                    if result.is_error:
+                        error = result.json()
+                        raise ValueError(
+                            "LLM-проверка не завершена. Код "
+                            + error.get("code", "unknown")
+                            + ". Запрос "
+                            + error.get("request_id", "unknown")
+                            + "."
+                        )
                     st.session_state.llm_review = (text, result.json())
                 except (httpx.HTTPError, ValueError):
                     st.error("LLM-проверка недоступна или вернула невалидный ответ.")

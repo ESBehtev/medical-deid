@@ -79,9 +79,13 @@ def review(text, request_id, task="review"):
         raise ValueError("review_unavailable")
     prompt_version = os.getenv(
         "DEID_NORMALIZE_PROMPT" if task == "normalize" else "DEID_REVIEW_PROMPT",
-        "normalize-v1" if task == "normalize" else "review-v2",
+        "normalize-v1" if task == "normalize" else "review-v3",
     )
-    allowed = {"normalize-v1"} if task == "normalize" else {"review-v1", "review-v2"}
+    allowed = (
+        {"normalize-v1"}
+        if task == "normalize"
+        else {"review-v1", "review-v2", "review-v3"}
+    )
     if prompt_version not in allowed:
         raise ValueError("review_unavailable")
     prompt = PROMPTS / (prompt_version + ".txt")
@@ -190,6 +194,11 @@ def review(text, request_id, task="review"):
                         raise ValueError("normalization_changed_length")
                 findings = []
                 for item in parsed.findings if task == "review" else []:
+                    if re.fullmatch(
+                        r"\[(?:PERSON|EMAIL|PHONE|PASSPORT|OMS|SNILS|BIRTH_DATE)\]",
+                        item.text,
+                    ):
+                        continue
                     if (
                         text.count(item.text) != 1
                         or "[" in item.text
