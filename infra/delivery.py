@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,20 +24,27 @@ def apply(images):
     command(TF + ["apply", "-auto-approve", f"-var-file={variables}"])
     for service in ("api", "frontend"):
         command(KUBE + ["rollout", "status", f"deployment/{service}", "--timeout=180s"])
-    command(
-        KUBE
-        + [
-            "exec",
-            "deployment/frontend",
-            "--",
-            "python",
-            "-c",
-            'import httpx; httpx.get("http://api:8000/readyz").raise_for_status(); '
-            'r=httpx.post("http://api:8000/api/v1/anonymize",files={"file":'
-            '("smoke.txt","Пациент: Орехов Матвей Олегович".encode())}); '
-            'r.raise_for_status(); assert "[PERSON]" in r.json()["anonymized_text"]',
-        ]
-    )
+    for attempt in range(3):
+        try:
+            command(
+                KUBE
+                + [
+                    "exec",
+                    "deployment/frontend",
+                    "--",
+                    "python",
+                    "-c",
+                    'import httpx; httpx.get("http://api:8000/readyz").raise_for_status(); '
+                    'r=httpx.post("http://api:8000/api/v1/anonymize",files={"file":'
+                    '("smoke.txt","Пациент: Орехов Матвей Олегович".encode())}); '
+                    'r.raise_for_status(); assert "[PERSON]" in r.json()["anonymized_text"]',
+                ]
+            )
+            break
+        except subprocess.CalledProcessError:
+            if attempt == 2:
+                raise
+            time.sleep(2)
 
 
 def save(path, value):
