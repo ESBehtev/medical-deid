@@ -251,3 +251,30 @@ make mlflow-ui
 `artifacts/mlflow/`. Адрес хранилища и имя эксперимента можно задать
 переменными `MLFLOW_TRACKING_URI` и `MLFLOW_EXPERIMENT_NAME`.
 Запуск без трекинга доступен через `EXPERIMENT_FLAGS=`.
+
+### Выпуск модели для API
+
+Завершённый эксперимент можно выпустить под отдельной версией:
+
+```bash
+make release PYTHON=.venv/bin/python EXPERIMENT_OUTPUT=artifacts/experiments/h1-tracked RELEASE_VERSION=h1-20261206
+DEID_RELEASE=h1-20261206 docker compose -f compose.yaml -f compose.release.yaml up -d --build --wait
+```
+
+Команда сохраняет копию модели в `artifacts/releases/<версия>`.
+В `release.json` записаны версия, параметры исходного прогона, метрики,
+ссылка на MLflow и SHA-256 каждого файла. Повторный выпуск с той же версией
+отклоняется. API проверяет целостность при загрузке и возвращает версию
+в `model_version` и `/readyz`.
+
+Версия фиксируется отдельным DVC-указателем в `versions/`.
+После восстановления артефактов через `make artifacts-pull` задайте
+`DEID_RELEASE` и выполните команду Compose выше. Для возврата к предыдущему
+выпуску задайте его версию и повторите команду. Для прежней H1 seed44:
+
+```bash
+docker compose -f compose.yaml -f compose.h1.yaml up -d --wait
+```
+
+Публикация подтверждает воспроизводимость артефакта и его загрузку.
+Решение о достижении целей качества принимается по результатам оценки.
