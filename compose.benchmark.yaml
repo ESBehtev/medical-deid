@@ -1,0 +1,4 @@
+services:
+  api:
+    ports:
+      - "127.0.0.1:${DEID_BENCH_PORT:-18512}:8000"

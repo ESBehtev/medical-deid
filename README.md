@@ -49,6 +49,19 @@ docker compose -f compose.yaml -f compose.h1.yaml exec -T frontend python -c 'im
 
 Для возврата к B0 запусти обычный `docker compose up --build -d --wait`. Для остановки H1 используй те же два файла с командой `down`.
 
+## Замеры API в Docker
+
+Бенчмарк выполняет по 100 последовательных запросов на формат после трёх прогревочных. TXT и DOCX создаются из одного вымышленного текста. Для OCR передай синтетический PDF без текстового слоя. Отчёт содержит p95 полного HTTP-запроса, p95 внутри API, число ошибок, пропускную способность последовательного прогона и контрольные суммы файлов. Пик памяти cgroup включает запуск API, прогрев и все форматы.
+
+```bash
+docker compose -p medical-deid-perf -f compose.yaml -f compose.benchmark.yaml up --build -d --wait api
+python3 infra/benchmark.py --pdf artifacts/clinical/scans/clinical-001.pdf --output artifacts/perf/b0.json
+docker compose -p medical-deid-perf -f compose.yaml -f compose.benchmark.yaml exec -T api cat /sys/fs/cgroup/memory.peak
+docker compose -p medical-deid-perf -f compose.yaml -f compose.benchmark.yaml down
+```
+
+Для H1 добавь `-f compose.h1.yaml` к командам Compose и укажи `artifacts/perf/h1.json` для отчёта. Порт бенчмарка 18512 открыт только на localhost. Чтобы его заменить, задай `DEID_BENCH_PORT` и передай такой же адрес через `--url`.
+
 ## Локальный API
 
 ```bash
