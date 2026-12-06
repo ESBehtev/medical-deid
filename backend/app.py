@@ -22,7 +22,7 @@ from modeling.clinical_rules import extra_entities
 
 MAX_FILE = 10 * 1024 * 1024
 MAX_REQUEST = MAX_FILE + 64 * 1024
-FORMATS = {".txt", ".pdf", ".png", ".jpg", ".jpeg"}
+FORMATS = {".txt", ".docx", ".pdf", ".png", ".jpg", ".jpeg"}
 PIPELINE = "0.1.0"
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -156,14 +156,13 @@ def anonymize(
     if len(payload) > MAX_FILE:
         return failure(request, 413, "upload_too_large")
     try:
-        text, used_ocr = extract(payload, kind, app.state.tessdata)
+        text, extraction_warnings = extract(payload, kind, app.state.tessdata)
         with app.state.detector_lock:
             entities = sorted(set(app.state.detector(text)) | extra_entities(text))
     except ExtractionError as exc:
         return failure(request, exc.status, exc.code)
-    warnings = ["manual_review_required"]
-    if used_ocr:
-        warnings.append("ocr_may_miss_text")
+    warnings = ["manual_review_required", *extraction_warnings]
+    used_ocr = "ocr_may_miss_text" in extraction_warnings
     duration = round((time.monotonic() - started) * 1000)
     LOGGER.info(
         json.dumps(

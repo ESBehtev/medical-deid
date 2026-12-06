@@ -19,7 +19,7 @@ RUN apt-get update \
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=dependencies /app/.venv /app/.venv
-COPY backend/__init__.py backend/app.py backend/extract.py ./backend/
+COPY backend/*.py ./backend/
 COPY modeling/baseline.py modeling/clinical_rules.py modeling/ner.py ./modeling/
 USER app
 EXPOSE 8000

@@ -14,6 +14,8 @@ ERRORS = {
     "unsupported_format": "Этот формат пока не поддерживается.",
     "invalid_document": "Файл не удалось прочитать.",
     "invalid_pdf": "PDF повреждён или защищён паролем.",
+    "invalid_docx": "DOCX повреждён или защищён паролем.",
+    "docx_unpacked_too_large": "Содержимое DOCX превышает лимит обработки.",
     "empty_document": "В документе не найден читаемый текст.",
     "empty_pdf_page": "На одной из страниц PDF не найден текст.",
     "too_many_pages": "В PDF должно быть не больше пяти страниц.",
@@ -69,8 +71,8 @@ def main():
     upload = None
     if mode == "Файл":
         document = st.file_uploader(
-            "TXT, PDF, PNG или JPEG",
-            type=["txt", "pdf", "png", "jpg", "jpeg"],
+            "TXT, DOCX, PDF, PNG или JPEG",
+            type=["txt", "docx", "pdf", "png", "jpg", "jpeg"],
             max_upload_size=10,
             key=f"upload_{nonce}",
         )
@@ -130,6 +132,10 @@ def main():
         )
         if "ocr_may_miss_text" in data["warnings"]:
             st.info("Использован OCR. Сверь распознанный текст со сканом.")
+        if "docx_unsupported_content" in data["warnings"]:
+            st.warning(
+                "В DOCX есть элементы, пропущенные при извлечении. Сверь текст с документом."
+            )
         st.caption(
             f"Найдено фрагментов: {len(data['entities'])} · "
             f"Модель: {data['model_version']} · Запрос: {data['request_id']}"
