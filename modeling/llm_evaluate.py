@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import mlflow
 
-from backend.review import review
+from backend.review import PROMPTS, review
 
 
 def main():
@@ -52,6 +52,10 @@ def main():
         "cases": rows,
         "passed": sum(row["passed"] for row in rows),
         "total": len(rows),
+    }
+    report["prompt_sha256"] = {
+        name: hashlib.sha256((PROMPTS / (name + ".txt")).read_bytes()).hexdigest()
+        for name in report["prompt_versions"].values()
     }
     output = Path("artifacts/llm/evaluation.json")
     output.parent.mkdir(parents=True, exist_ok=True)

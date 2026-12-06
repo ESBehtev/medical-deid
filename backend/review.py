@@ -193,6 +193,14 @@ def review(text, request_id, task="review"):
                 }
                 mlflow.log_metrics(usage)
                 span.set_attributes(usage)
+                span.set_attribute(
+                    "mlflow.chat.tokenUsage",
+                    {
+                        "input_tokens": usage["input_tokens"],
+                        "output_tokens": usage["output_tokens"],
+                        "total_tokens": usage["input_tokens"] + usage["output_tokens"],
+                    },
+                )
                 span.set_outputs({"finding_count": len(findings)})
             result = {
                 "request_id": request_id,
