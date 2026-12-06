@@ -51,3 +51,15 @@ resource "kubernetes_manifest" "app" {
     force_conflicts = true
   }
 }
+
+locals {
+  monitoring = {
+    for document in split("\n---\n", trimspace(file("${path.module}/../monitoring/app.yaml"))) :
+    "${yamldecode(document).kind}-${yamldecode(document).metadata.name}" => yamldecode(document)
+  }
+}
+resource "kubernetes_manifest" "monitoring" {
+  for_each   = local.monitoring
+  manifest   = each.value
+  depends_on = [kubernetes_manifest.namespace]
+}

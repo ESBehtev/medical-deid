@@ -14,6 +14,9 @@ from fastapi import FastAPI, File, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+
+from backend.metrics import CHARACTERS, ENTITIES, OCR, Metrics
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.extract import ExtractionError, extract
@@ -109,6 +112,7 @@ async def lifespan(app):
 
 app = FastAPI(title="Medical De-identification", version=PIPELINE, lifespan=lifespan)
 app.add_middleware(BodyLimit)
+app.add_middleware(Metrics)
 
 
 @app.exception_handler(RequestValidationError)
@@ -125,6 +129,11 @@ async def http_error(request, exc):
         405: "method_not_allowed",
     }
     return failure(request, exc.status_code, codes.get(exc.status_code, "http_error"))
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(), headers={"Content-Type": CONTENT_TYPE_LATEST})
 
 
 @app.get("/healthz")
@@ -170,6 +179,11 @@ def anonymize(
         return failure(request, exc.status, exc.code)
     warnings = ["manual_review_required", *extraction_warnings]
     used_ocr = "ocr_may_miss_text" in extraction_warnings
+    CHARACTERS.observe(len(text))
+    for entity in entities:
+        ENTITIES.labels(entity.type).inc()
+    if used_ocr:
+        OCR.labels(ocr_engine).inc()
     duration = round((time.monotonic() - started) * 1000)
     LOGGER.info(
         json.dumps(

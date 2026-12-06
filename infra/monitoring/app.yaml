@@ -1,0 +1,247 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: medical-deid
+data:
+  prometheus.yaml: "global:\n  evaluation_interval: 10s\n  scrape_interval: 10s\n\
+    rule_files:\n- /etc/prometheus/rules.yaml\nscrape_configs:\n- job_name: medical-deid\n\
+    \  static_configs:\n  - targets:\n    - api:8000\n"
+  rules.yaml: "groups:\n- name: medical-deid\n  rules:\n  - alert: DeidAPIDown\n \
+    \   annotations:\n      summary: \"API \\u043D\\u0435\\u0434\\u043E\\u0441\\u0442\\\
+    u0443\\u043F\\u0435\\u043D \\u0434\\\n        \\u043B\\u044F Prometheus\"\n  \
+    \  expr: up{job=\"medical-deid\"} == 0\n    for: 1m\n    labels:\n      severity:\
+    \ critical\n  - alert: DeidHighErrorRate\n    annotations:\n      summary: \"\\\
+    u0414\\u043E\\u043B\\u044F \\u0441\\u0435\\u0440\\u0432\\u0435\\u0440\\u043D\\\
+    \n        \\u044B\\u0445 \\u043E\\u0448\\u0438\\u0431\\u043E\\u043A \\u0432\\\
+    u044B\\u0448\\u0435\\\n        \\ 5%\"\n    expr: sum(rate(deid_http_requests_total{route=\"\
+    /api/v1/anonymize\",status=~\"5..\"}[5m]))\n      / clamp_min(sum(rate(deid_http_requests_total{route=\"\
+    /api/v1/anonymize\"}[5m])),0.001)\n      > 0.05\n    for: 2m\n    labels:\n  \
+    \    severity: warning\n  - alert: DeidSlowRequests\n    annotations:\n      summary:\
+    \ \"p95 \\u043E\\u0431\\u0440\\u0430\\u0431\\u043E\\u0442\\u043A\\u0438 \\u0432\\\
+    u044B\\\n        \\u0448\\u0435 10 \\u0441\\u0435\\u043A\\u0443\\u043D\\u0434\"\
+    \n    expr: histogram_quantile(0.95,sum by(le)(rate(deid_http_duration_seconds_bucket{route=\"\
+    /api/v1/anonymize\"}[5m])))\n      > 10\n    for: 2m\n    labels:\n      severity:\
+    \ warning\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-config
+  namespace: medical-deid
+data:
+  datasources.yaml: "apiVersion: 1\ndatasources:\n- access: proxy\n  isDefault: true\n\
+    \  name: Prometheus\n  type: prometheus\n  uid: prometheus\n  url: http://prometheus:9090\n"
+  dashboards.yaml: "apiVersion: 1\nproviders:\n- name: medical-deid\n  options:\n\
+    \    path: /dashboards\n  type: file\n"
+  dashboard.json: '{"uid": "medical-deid", "title": "Medical de-identification", "schemaVersion":
+    39, "version": 1, "refresh": "10s", "time": {"from": "now-1h", "to": "now"}, "panels":
+    [{"id": 1, "title": "API доступен", "type": "timeseries", "datasource": {"type":
+    "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y":
+    0}, "targets": [{"refId": "A", "expr": "up{job=\"medical-deid\"}"}]}, {"id": 2,
+    "title": "Запросы в секунду", "type": "timeseries", "datasource": {"type": "prometheus",
+    "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "targets":
+    [{"refId": "A", "expr": "sum(rate(deid_http_requests_total{route=\"/api/v1/anonymize\"}[5m]))"}]},
+    {"id": 3, "title": "Ошибки HTTP", "type": "timeseries", "datasource": {"type":
+    "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y":
+    8}, "targets": [{"refId": "A", "expr": "sum by(status) (rate(deid_http_requests_total{route=\"/api/v1/anonymize\",status!~\"2..\"}[5m]))"}]},
+    {"id": 4, "title": "Задержка p95, с", "type": "timeseries", "datasource": {"type":
+    "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y":
+    8}, "targets": [{"refId": "A", "expr": "histogram_quantile(0.95,sum by(le)(rate(deid_http_duration_seconds_bucket{route=\"/api/v1/anonymize\"}[5m])))"}]},
+    {"id": 5, "title": "Найденные сущности", "type": "timeseries", "datasource": {"type":
+    "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y":
+    16}, "targets": [{"refId": "A", "expr": "sum by(type)(increase(deid_entities_total[1h]))"}]},
+    {"id": 6, "title": "Длина входного текста p95", "type": "timeseries", "datasource":
+    {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x":
+    12, "y": 16}, "targets": [{"refId": "A", "expr": "histogram_quantile(0.95,sum
+    by(le)(rate(deid_input_characters_bucket[5m])))"}]}, {"id": 7, "title": "OCR документы",
+    "type": "timeseries", "datasource": {"type": "prometheus", "uid": "prometheus"},
+    "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24}, "targets": [{"refId": "A", "expr":
+    "sum by(engine)(increase(deid_ocr_documents_total[1h]))"}]}, {"id": 8, "title":
+    "Память API, байт", "type": "timeseries", "datasource": {"type": "prometheus",
+    "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24}, "targets":
+    [{"refId": "A", "expr": "process_resident_memory_bytes{job=\"medical-deid\"}"}]}]}'
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus
+  namespace: medical-deid
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: medical-deid
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      securityContext:
+        fsGroup: 65534
+      containers:
+      - name: prometheus
+        image: prom/prometheus:v3.5.0
+        ports:
+        - containerPort: 9090
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        volumeMounts:
+        - name: data
+          mountPath: /prometheus
+        - name: config
+          mountPath: /etc/prometheus
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /-/ready
+            port: 9090
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /-/ready
+            port: 9090
+          initialDelaySeconds: 30
+          periodSeconds: 15
+        args:
+        - --config.file=/etc/prometheus/prometheus.yaml
+        - --storage.tsdb.path=/prometheus
+        - --storage.tsdb.retention.time=7d
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: prometheus
+      - name: config
+        configMap:
+          name: prometheus-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: medical-deid
+spec:
+  selector:
+    app: prometheus
+  ports:
+  - port: 9090
+    targetPort: 9090
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana
+  namespace: medical-deid
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: medical-deid
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      securityContext:
+        fsGroup: 472
+      containers:
+      - name: grafana
+        image: grafana/grafana:12.1.0
+        ports:
+        - containerPort: 3000
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/grafana
+        - name: config
+          mountPath: /etc/grafana/provisioning/datasources/datasources.yaml
+          subPath: datasources.yaml
+          readOnly: true
+        - name: config
+          mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml
+          subPath: dashboards.yaml
+          readOnly: true
+        - name: config
+          mountPath: /dashboards/dashboard.json
+          subPath: dashboard.json
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 15
+        env:
+        - name: GF_AUTH_ANONYMOUS_ENABLED
+          value: 'true'
+        - name: GF_AUTH_ANONYMOUS_ORG_ROLE
+          value: Viewer
+        - name: GF_AUTH_DISABLE_LOGIN_FORM
+          value: 'true'
+        - name: GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION
+          value: 'true'
+        - name: GF_ANALYTICS_REPORTING_ENABLED
+          value: 'false'
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: grafana
+      - name: config
+        configMap:
+          name: grafana-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: medical-deid
+spec:
+  selector:
+    app: grafana
+  ports:
+  - port: 3000
+    targetPort: 3000
