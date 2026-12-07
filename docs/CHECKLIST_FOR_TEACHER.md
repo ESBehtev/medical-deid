@@ -1,6 +1,6 @@
 # Чек-лист для преподавателя
 
-Тема 9 — система автоматического обезличивания медицинских данных. Индивидуальный проект [ESBehtev/medical-deid](https://github.com/ESBehtev/medical-deid). Сверка на 06.12.2026.
+Тема 9 — система автоматического обезличивания медицинских данных. Индивидуальный проект [ESBehtev/medical-deid](https://github.com/ESBehtev/medical-deid). Сверка на 07.12.2026.
 
 Для команды из одного человека требуется 50% пунктов, по условию автора. В исходнике 74 подпункта, порог — 37. Консервативная самооценка — **67 выполнено (90,5%), 6 частично, 1 не выполнен**. Частичные пункты в процент не включены. Окончательный зачёт определяет преподаватель. Формулировки всех требований ниже сохранены дословно из исходного чек-листа.
 
@@ -10,7 +10,7 @@
 
 B0 — правила; H1 — дообученная spaCy для PERSON вместе с правилами. OCR выбирается между Tesseract и PP-OCRv6 через ONNX Runtime. Опционально Qwen3 8B/Ollama нормализует OCR или предлагает остаточные идентификаторы. Пользователь подтверждает изменения; нормализованный текст проходит детектор повторно. Промпты версионируются, LLM-телеметрия хранится в MLflow без содержимого документов.
 
-Основные компоненты — modeling, backend, frontend, infra, configs, tests. Зависимости зафиксированы uv.lock. Данные и модели хранятся через DVC, эксперименты — MLflow. Развёртывание поддерживает Compose и локальный kind с Terraform, Prometheus и Grafana. Полный рабочий ML Design Doc хранится локально в `docs/ML_Design_Doc.md` и не публикуется. Этот документ содержит самостоятельную сводку для проверки в GitHub.
+Основные компоненты — modeling, backend, frontend, infra, configs, tests. Зависимости зафиксированы uv.lock. Данные и модели хранятся через DVC, эксперименты — MLflow. Развёртывание поддерживает Compose и локальный kind с Terraform, Prometheus и Grafana. Полный [ML Design Doc](ML_Design_Doc.md) опубликован в репозитории. Пункты 1.1–1.9 ниже содержат прямые ссылки на его разделы; этот документ также содержит краткую сводку для проверки.
 
 Ценность — сократить ручное обезличивание, сохранив полезный медицинский текст. Цели — полнота скрытия текста ≥97%, сканов ≥90%, строгая precision ≥90%, лишнее скрытие ≤1%, успешная обработка допустимых документов ≥95%, внутренние ошибки ≤1%, p95 без OCR ≤3 с, с OCR ≤30 с и память API ≤4 ГБ. Сокращение времени пользователя на 30% требует отдельного пользовательского исследования, оно не проведено. Защитные метрики — лишнее скрытие, задержка и ошибки; агрегаты найденных сущностей не доказывают полноту.
 
@@ -41,57 +41,57 @@ B0 — правила; H1 — дообученная spaCy для PERSON вме�
 
 ### 1.1 Подготовлен актуальный ML Design Doc: проблема, ценность решения и границы проекта.
 
-**Выполнено.** Учебная система обнаруживает прямые идентификаторы в медицинских документах. Границы и краткий дизайн приведены выше.
+**Выполнено.** Учебная система обнаруживает прямые идентификаторы в медицинских документах. Границы, ценность и проектный дизайн опубликованы в ML Design Doc.
 
-Где смотреть — [README.md](../README.md).
+Где смотреть — [ML Design Doc, раздел 1.1](ML_Design_Doc.md#design-1-1), [README.md](../README.md).
 
 ### 1.2 Описаны пользователи системы и основные сценарии использования.
 
 **Выполнено.** Пользователь загружает документ, проверяет маскировку, исправляет результат и скачивает TXT.
 
-Где смотреть — [frontend/app.py](../frontend/app.py).
+Где смотреть — [ML Design Doc, раздел 1.2](ML_Design_Doc.md#design-1-2), [frontend/app.py](../frontend/app.py).
 
 ### 1.3 Зафиксированы входные и выходные данные, интерфейсы и общий поток данных между компонентами.
 
 **Выполнено.** Streamlit передаёт файл в FastAPI, извлечение и OCR предшествуют детектору, затем возвращаются текст и диапазоны.
 
-Где смотреть — [backend/app.py](../backend/app.py), [backend/extract.py](../backend/extract.py), [frontend/app.py](../frontend/app.py).
+Где смотреть — [ML Design Doc, раздел 1.3](ML_Design_Doc.md#design-1-3), [backend/app.py](../backend/app.py), [backend/extract.py](../backend/extract.py), [frontend/app.py](../frontend/app.py).
 
 ### 1.4 Сформулированы цели и антицели проекта.
 
 **Выполнено.** Цель — скрытие семи типов идентификаторов с ручной проверкой. Диагностика, рукописи и сохранение оформления не входят в задачу.
 
-Где смотреть — [README.md](../README.md).
+Где смотреть — [ML Design Doc, раздел 1.4](ML_Design_Doc.md#design-1-4), [README.md](../README.md).
 
 ### 1.5 Описаны ограничения, допущения, риски и трейдоффы: качество, latency, стоимость, сложность эксплуатации.
 
 **Выполнено.** Лимиты файлов и OCR ограничивают ресурсы. LLM повышает задержку и иногда скрывает полезные медицинские данные.
 
-Где смотреть — [backend/extract.py](../backend/extract.py), [backend/review.py](../backend/review.py), [README.md](../README.md).
+Где смотреть — [ML Design Doc, раздел 1.5](ML_Design_Doc.md#design-1-5), [backend/extract.py](../backend/extract.py), [backend/review.py](../backend/review.py), [README.md](../README.md).
 
 ### 1.6 Построена иерархия бизнес-, продуктовых, системных и ML-метрик; выделены основные и защитные метрики.
 
 **Выполнено.** Оцениваются время пользователя, полнота скрытия, лишняя маскировка, задержка, ошибки и память. Онлайн-агрегаты не заменяют оценку качества.
 
-Где смотреть — [modeling/final_compare.py](../modeling/final_compare.py), [backend/metrics.py](../backend/metrics.py), [infra/benchmark.py](../infra/benchmark.py).
+Где смотреть — [ML Design Doc, раздел 1.6](ML_Design_Doc.md#design-1-6), [modeling/final_compare.py](../modeling/final_compare.py), [backend/metrics.py](../backend/metrics.py), [infra/benchmark.py](../infra/benchmark.py).
 
 ### 1.7 Определены измеримые критерии успешности и целевые значения ключевых метрик.
 
 **Выполнено.** Цели и ограничения приведены выше. Наличие критериев не означает их достижения.
 
-Где смотреть — [README.md](../README.md), [configs/experiments/final.toml](../configs/experiments/final.toml).
+Где смотреть — [ML Design Doc, раздел 1.7](ML_Design_Doc.md#design-1-7), [README.md](../README.md), [configs/experiments/final.toml](../configs/experiments/final.toml).
 
 ### 1.8 Определены и реализованы бейзлайны; итоговое решение сравнено с ними.
 
 **Выполнено.** Шесть вариантов сравниваются на одних 40 изображениях. В README приведены результаты B0, H1, OCR и LLM.
 
-Где смотреть — [modeling/final_compare.py](../modeling/final_compare.py), [README.md](../README.md).
+Где смотреть — [ML Design Doc, раздел 1.8](ML_Design_Doc.md#design-1-8), [modeling/final_compare.py](../modeling/final_compare.py), [README.md](../README.md).
 
 ### 1.9 Есть план экспериментов и развития системы: гипотезы, приоритеты и критерии принятия решений.
 
 **Выполнено.** Конфигурации экспериментов, общий протокол сравнения и разбор ошибок задают последовательность проверки гипотез.
 
-Где смотреть — [configs/experiments/h1.toml](../configs/experiments/h1.toml), [configs/experiments/final.toml](../configs/experiments/final.toml), [modeling/error_analysis.py](../modeling/error_analysis.py).
+Где смотреть — [ML Design Doc, раздел 1.9](ML_Design_Doc.md#design-1-9), [configs/experiments/h1.toml](../configs/experiments/h1.toml), [configs/experiments/final.toml](../configs/experiments/final.toml), [modeling/error_analysis.py](../modeling/error_analysis.py).
 
 ### 2.1 Проект разделён на логические компоненты/репозитории: modeling, serving/backend, frontend или эквивалентная структура.
 

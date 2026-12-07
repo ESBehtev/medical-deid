@@ -15,7 +15,6 @@ coverage.xml
 AGENTS.md
 /docs/architecture.md
 /docs/checklist.md
-/docs/ML_Design_Doc.md
 
 mlruns/
 mlartifacts/
