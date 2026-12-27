@@ -11,15 +11,29 @@ metadata:
 data:
   DEID_API_URL: http://api:8000
   DEID_MODEL: /models/release
+  DEID_TESS_LANG: rus+eng
   DEID_PPOCR_MODEL: /models/ppocr.onnx
-  DEID_LLM_URL: http://host.docker.internal:11434
-  DEID_LLM_MODEL: qwen3:8b
+  DEID_LLM_URL: http://host.docker.internal:18088/v1
+  DEID_VLM_ENABLED: "1"
+  DEID_LLM_MODEL: qwen3.5-4b-mlx-4bit
   DEID_REVIEW_PROMPT: review-v3
   DEID_NORMALIZE_PROMPT: normalize-v1
   DEID_LLM_TIMEOUT: '90'
   MLFLOW_TRACKING_URI: sqlite:////llm/tracking.db
   DEID_LLM_ARTIFACTS: /llm/artifacts
   MLFLOW_DISABLE_AGENT_HINT: '1'
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: llm-traces
+  namespace: medical-deid
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -46,6 +60,9 @@ spec:
         envFrom:
         - configMapRef:
             name: medical-deid
+        - secretRef:
+            name: medical-deid
+            optional: true
         resources:
           requests:
             cpu: 250m
@@ -122,9 +139,12 @@ spec:
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8501
-        envFrom:
-        - configMapRef:
-            name: medical-deid
+        env:
+        - name: DEID_API_URL
+          valueFrom:
+            configMapKeyRef:
+              name: medical-deid
+              key: DEID_API_URL
         resources:
           requests:
             cpu: 250m

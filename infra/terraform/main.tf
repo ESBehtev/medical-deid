@@ -37,6 +37,28 @@ locals {
     "${document.kind}-${document.metadata.name}" => document
     if document.kind != "Namespace"
   }
+  # Avoid coercing the nested Deployment metadata into a map.
+  config_hash = sha256(jsonencode(local.resources["ConfigMap-medical-deid"].data))
+  deployments = {
+    for key, d in local.resources : key => merge(d, {
+      spec = merge(d.spec, {
+        template = merge(d.spec.template, {
+          metadata = merge(d.spec.template.metadata, {
+            annotations = merge(try(d.spec.template.metadata.annotations, {}), {
+              "medical-deid/config-hash" = local.config_hash
+            })
+          })
+        })
+      })
+    }) if d.kind == "Deployment"
+  }
+}
+
+# Preserve the existing volume when upgrading a cluster created before the
+# first-start manifest included the API's trace store.
+moved {
+  from = kubernetes_manifest.monitoring["PersistentVolumeClaim-llm-traces"]
+  to   = kubernetes_manifest.app["PersistentVolumeClaim-llm-traces"]
 }
 
 resource "kubernetes_manifest" "namespace" {
@@ -44,7 +66,7 @@ resource "kubernetes_manifest" "namespace" {
 }
 
 resource "kubernetes_manifest" "app" {
-  for_each   = local.resources
+  for_each   = merge(local.resources, local.deployments)
   manifest   = each.value
   depends_on = [kubernetes_manifest.namespace]
   field_manager {
