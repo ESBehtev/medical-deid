@@ -5,6 +5,18 @@ from modeling.evaluate import evaluate
 
 
 class BaselineTests(unittest.TestCase):
+    def test_partial_redaction_is_one_document_failure(self):
+        gold = {Entity(0, 3, "PERSON"), Entity(4, 7, "PERSON")}
+        report = evaluate(
+            [("a", "AAA BBB", gold), ("b", "ok", set())],
+            detector=lambda text: [Entity(0, 2, "PERSON")]
+            if text.startswith("A")
+            else [],
+        )
+        self.assertEqual(report["documents_with_residual"], 1)
+        self.assertEqual(report["document_residual_rate"], 0.5)
+        self.assertEqual(report["per_category"]["PERSON"]["redaction_recall"], 0)
+
     def test_scoped_evaluation_ignores_outside_types(self):
         text = "Почта: demo@example.test"
         result = evaluate([("case", text, set())], {"PERSON"})

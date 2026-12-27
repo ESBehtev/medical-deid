@@ -36,8 +36,16 @@ dev = [
 target-version = "py312"
 
 [tool.coverage.run]
-source = ["modeling"]
-omit = ["modeling/ocr_benchmark.py"]
+source = ["backend", "modeling", "frontend", "infra"]
+branch = true
+omit = [
+    "modeling/ocr_benchmark.py",
+    "infra/benchmark.py",
+    "infra/smoke.py",
+    "infra/audit_secrets.py",
+]
 
 [tool.coverage.report]
 show_missing = true
+precision = 2
+fail_under = 60

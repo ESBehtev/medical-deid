@@ -1,4 +1,3 @@
-import io
 import json
 import os
 import tempfile
@@ -11,6 +10,21 @@ from backend.review import review
 
 
 class ReviewTests(unittest.TestCase):
+    def test_normalization_rejects_changes_to_units_negation_and_decimals(self):
+        for source, changed in (
+            ("Доза 10 мг.", "Доза 10 г."),
+            ("Боль не отмечена.", "Боль отмечена."),
+            ("Показатель 5,4.", "Показатель 5-4."),
+        ):
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                self.call(source, {"text": changed}, task="normalize")
+        source = "Oсмотр  10 мг."
+        fixed = "Осмотр 10 мг."
+        self.assertEqual(
+            self.call(source, {"text": fixed}, task="normalize")["normalized_text"],
+            fixed,
+        )
+
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
@@ -28,27 +42,22 @@ class ReviewTests(unittest.TestCase):
         cls.trace_env.stop()
 
     def call(self, source, answer, task="review"):
-        response = io.BytesIO(
-            json.dumps(
-                {
-                    "done": True,
-                    "message": {"content": json.dumps(answer)},
-                    "prompt_eval_count": 10,
-                    "eval_count": 5,
-                }
-            ).encode()
-        )
         with (
             patch.dict(
                 os.environ,
                 {
-                    "DEID_LLM_URL": "http://localhost:11434",
+                    "DEID_LLM_URL": "http://localhost:18088/v1",
                     "DEID_LLM_ARTIFACTS": self.temporary.name + "/artifacts",
                 },
             ),
-            patch("backend.review.build_opener") as opener,
+            patch(
+                "backend.review.chat",
+                return_value=(
+                    json.dumps(answer),
+                    {"input_tokens": 10, "output_tokens": 5},
+                ),
+            ),
         ):
-            opener.return_value.open.return_value = response
             return review(source, "a" * 32, task)
 
     def test_exact_quote_and_telemetry(self):
