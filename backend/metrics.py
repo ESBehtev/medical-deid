@@ -32,7 +32,15 @@ class Metrics:
             return
         route = (
             scope["path"]
-            if scope["path"] in {"/healthz", "/readyz", "/api/v1/anonymize"}
+            if scope["path"]
+            in {
+                "/healthz",
+                "/readyz",
+                "/api/v1/anonymize",
+                "/api/v1/review",
+                "/api/v1/normalize",
+                "/api/v1/review/feedback",
+            }
             else "other"
         )
         started, status = time.monotonic(), 500

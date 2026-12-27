@@ -38,9 +38,12 @@ def evaluate(records=None, target_types=None, detector=detect):
             i for span in merge(list(predicted)) for i in range(span.start, span.end)
         }
         sensitive = {i for span in gold for i in range(span.start, span.end)}
+        totals["documents_with_gold"] += bool(gold)
+        totals["documents_with_residual"] += bool(sensitive - masked)
         for span in gold:
             covered = all(i in masked for i in range(span.start, span.end))
             totals["fully_hidden"] += covered
+            categories.setdefault(span.type, Counter())["fully_hidden"] += covered
         totals["gold"] += len(gold)
         totals["extra_hidden_chars"] += len(masked - sensitive)
         totals["non_personal_chars"] += len(text) - len(sensitive)
@@ -68,9 +71,20 @@ def evaluate(records=None, target_types=None, detector=detect):
 
     return {
         "documents": totals["documents"],
+        "documents_with_gold": totals["documents_with_gold"],
+        "documents_with_residual": totals["documents_with_residual"],
+        "document_residual_rate": ratio(
+            totals["documents_with_residual"], totals["documents"]
+        ),
         "strict_micro": scores(totals),
         "per_category": {
-            label: scores(counts) for label, counts in sorted(categories.items())
+            label: {
+                **scores(counts),
+                "redaction_recall": ratio(
+                    counts["fully_hidden"], counts["tp"] + counts["fn"]
+                ),
+            }
+            for label, counts in sorted(categories.items())
         },
         "redaction_recall": ratio(totals["fully_hidden"], totals["gold"]),
         "extra_redaction": ratio(

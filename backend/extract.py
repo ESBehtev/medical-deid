@@ -18,6 +18,13 @@ MAX_CHARS = 20_000
 PDF_LOCK = Lock()
 
 
+def tesseract_languages():
+    languages = os.getenv("DEID_TESS_LANG", "rus")
+    if languages not in {"rus", "rus+eng"}:
+        raise ValueError("DEID_TESS_LANG must be rus or rus+eng")
+    return languages
+
+
 class ExtractionError(Exception):
     def __init__(self, status, code):
         self.status = status
@@ -33,13 +40,17 @@ def recognize(image, tessdata_dir, deadline, ocr_engine="tesseract"):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise ExtractionError(504, "ocr_timeout")
+    if ocr_engine == "vlm":
+        from backend.vision import recognize_vision
+
+        return recognize_vision(image, deadline)
     if ocr_engine == "ppocr":
         from backend.rapid_ocr import recognize_rapid
 
         return recognize_rapid(image, remaining)
     png = io.BytesIO()
     ImageOps.exif_transpose(image).convert("RGB").save(png, format="PNG")
-    cmd = ["tesseract", "stdin", "stdout", "-l", "rus", "--psm", "3"]
+    cmd = ["tesseract", "stdin", "stdout", "-l", tesseract_languages(), "--psm", "3"]
     if tessdata_dir:
         cmd += ["--tessdata-dir", tessdata_dir]
     try:
@@ -150,4 +161,6 @@ def extract(payload, kind, tessdata_dir=None, timeout=30, ocr_engine="tesseract"
         raise ExtractionError(422, "text_too_long")
     if used_ocr:
         warnings.append("ocr_may_miss_text")
+        if ocr_engine == "vlm":
+            warnings.append("vlm_verify_transcription")
     return text, warnings

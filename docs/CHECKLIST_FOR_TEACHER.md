@@ -1,14 +1,14 @@
 # Чек-лист для преподавателя
 
-Тема 9 — система автоматического обезличивания медицинских данных. Индивидуальный проект [ESBehtev/medical-deid](https://github.com/ESBehtev/medical-deid). Сверка на 07.12.2026.
+Тема 9 — система автоматического обезличивания медицинских данных. Индивидуальный проект [ESBehtev/medical-deid](https://github.com/ESBehtev/medical-deid). Сверка на 27.12.2026.
 
-Для команды из одного человека требуется 50% пунктов, по условию автора. В исходнике 74 подпункта, порог — 37. Консервативная самооценка — **67 выполнено (90,5%), 6 частично, 1 не выполнен**. Частичные пункты в процент не включены. Окончательный зачёт определяет преподаватель. Формулировки всех требований ниже сохранены дословно из исходного чек-листа.
+Для команды из одного человека требуется 50% пунктов, по условию автора. В исходнике 74 подпункта, порог — 37. Консервативная самооценка — **69 выполнено (93,2%), 5 частично**. Частичные пункты в процент не включены. Окончательный зачёт определяет преподаватель. Формулировки всех требований ниже сохранены дословно из исходного чек-листа.
 
 ## Краткий дизайн и границы
 
 Пользователь загружает TXT, DOCX, PDF, PNG или JPEG либо вставляет изображение из буфера обмена. Streamlit передаёт файл FastAPI. После извлечения текста или OCR правила и spaCy NER находят PERSON, BIRTH_DATE, PHONE, EMAIL, PASSPORT, OMS и SNILS. Результат с маркерами пользователь проверяет и правит перед выгрузкой TXT. Обезличенный исходный PDF/скан не формируется, оформление не восстанавливается. Медицинские значения и даты исследований должны сохраняться. Реальные пациентские документы в учебной демонстрации не используются.
 
-B0 — правила; H1 — дообученная spaCy для PERSON вместе с правилами. OCR выбирается между Tesseract и PP-OCRv6 через ONNX Runtime. Опционально Qwen3 8B/Ollama нормализует OCR или предлагает остаточные идентификаторы. Пользователь подтверждает изменения; нормализованный текст проходит детектор повторно. Промпты версионируются, LLM-телеметрия хранится в MLflow без содержимого документов.
+B0 — правила; H1 — дообученная spaCy для PERSON вместе с правилами. Для чтения сканов доступны Tesseract, PP-OCR и Qwen3.5 через vLLM. По запросу модель нормализует текст или ищет остаточные идентификаторы. Пользователь подтверждает изменения; нормализованный текст проходит детектор повторно. Промпты версионируются, LLM-телеметрия хранится в MLflow без содержимого документов.
 
 Основные компоненты — modeling, backend, frontend, infra, configs, tests. Зависимости зафиксированы uv.lock. Данные и модели хранятся через DVC, эксперименты — MLflow. Развёртывание поддерживает Compose и локальный kind с Terraform, Prometheus и Grafana. Полный [ML Design Doc](ML_Design_Doc.md) опубликован в репозитории. Пункты 1.1–1.9 ниже содержат прямые ссылки на его разделы; этот документ также содержит краткую сводку для проверки.
 
@@ -18,11 +18,13 @@ B0 — правила; H1 — дообученная spaCy для PERSON вме�
 
 ## Качество и ограничения
 
-На 40 изображениях учебного dev-набора полнота скрытия PNG/JPEG составила 78,57%/75,89% для B0+Tesseract, 85,71%/84,82% для H1+PP-OCR и 89,29%/90,18% для H1+PP-OCR+нормализация+review. Медиана суммы измеренных этапов последнего варианта — 12,35 с, против 1,61 с у H1+PP-OCR. Это сравнение этапов, а не HTTP-нагрузочный тест. При расчёте эффекта review принимались все валидные предложения, в интерфейсе решение остаётся ручным.
+[Повторный замер 27 декабря](ML_Design_Doc.md#ocr-regression) охватывает исходные и контрольные тексты, а также пары PNG и JPEG. В контроле из 40 новых форм H1 с правилами скрыла 260 из 261 поля. В одном документе остался фрагмент ФИО.
+
+В эксперименте 6 декабря на 40 изображениях учебного dev-набора полнота скрытия PNG/JPEG составила 78,57%/75,89% для B0+Tesseract, 85,71%/84,82% для H1+PP-OCR и 89,29%/90,18% для H1+PP-OCR+нормализация+review. Медиана суммы измеренных этапов последнего варианта — 12,35 с, против 1,61 с у H1+PP-OCR. Это сравнение этапов, а не HTTP-нагрузочный тест. При расчёте эффекта review принимались все валидные предложения, в интерфейсе решение остаётся ручным.
 
 На PNG LLM ошибочно предложила скрыть дату исследования и показатель глюкозы, лишнее скрытие составило 0,64%. Набор использовался при разработке и не является независимой клинической валидацией. Цели качества в целом не подтверждены. Полная таблица и протокол приведены в [README](../README.md), процедура — в [final_compare.py](../modeling/final_compare.py). Следующий этап — независимая оценка и разбор пропусков OCR/EMAIL/PASSPORT, затем проверка влияния изменений на защитные метрики.
 
-Датасеты, веса и отчёты прогонов исключены из Git; DVC-хранилище сейчас локальное и переносится отдельно. Базовый Compose с B0 запускается без них. Для полной демонстрации нужны восстановленные артефакты и Ollama. Локальные проверки не подменяют GitHub Actions. Независимого ревью при одном авторе нет.
+Датасеты, веса и отчёты прогонов исключены из Git; DVC-хранилище сейчас локальное и переносится отдельно. Базовый Compose с B0 запускается без них. Для полной демонстрации нужны восстановленные артефакты и сервер vLLM. Независимого ревью при одном авторе нет.
 
 ## Сводка по разделам
 
@@ -30,7 +32,7 @@ B0 — правила; H1 — дообученная spaCy для PERSON вме�
 |---|---:|---:|---:|
 | 1 | 9 | 0 | 0 |
 | 2 | 8 | 1 | 0 |
-| 3 | 6 | 2 | 1 |
+| 3 | 8 | 1 | 0 |
 | 4 | 8 | 1 | 0 |
 | 5 | 8 | 1 | 0 |
 | 6 | 10 | 0 | 0 |
@@ -151,25 +153,25 @@ B0 — правила; H1 — дообученная spaCy для PERSON вме�
 
 **Выполнено.** Unit-тесты проверяют правила, маскирование и LLM-валидацию.
 
-Где смотреть — [tests/test_baseline.py](../tests/test_baseline.py), [tests/test_clinical_rules.py](../tests/test_clinical_rules.py), [tests/test_review.py](../tests/test_review.py).
+Где смотреть — [tests/components/modeling/test_baseline.py](../tests/components/modeling/test_baseline.py), [tests/components/modeling/test_clinical_rules.py](../tests/components/modeling/test_clinical_rules.py), [tests/components/backend/test_review.py](../tests/components/backend/test_review.py).
 
 ### 3.2 Есть тесты преобразований данных, схем входов/выходов или критичного preprocessing/postprocessing.
 
 **Выполнено.** Проверяются документы, API-контракт и преобразования диапазонов.
 
-Где смотреть — [tests/test_api.py](../tests/test_api.py), [tests/test_ocr_selection.py](../tests/test_ocr_selection.py), [tests/test_clinical_test.py](../tests/test_clinical_test.py).
+Где смотреть — [tests/components/backend/test_api.py](../tests/components/backend/test_api.py), [tests/components/backend/test_ocr_selection.py](../tests/components/backend/test_ocr_selection.py), [tests/components/modeling/test_clinical_test.py](../tests/components/modeling/test_clinical_test.py).
 
 ### 3.3 Есть проверки модельного контракта: загрузка модели, форма входов/выходов, инварианты или quality smoke-check.
 
 **Выполнено.** Проверены NER-контракт и целостность выпуска модели.
 
-Где смотреть — [tests/test_ner.py](../tests/test_ner.py), [tests/test_release.py](../tests/test_release.py).
+Где смотреть — [tests/components/modeling/test_ner.py](../tests/components/modeling/test_ner.py), [tests/components/modeling/test_release.py](../tests/components/modeling/test_release.py).
 
 ### 3.4 Реализован хотя бы один integration-тест нескольких компонентов системы.
 
 **Выполнено.** API-тесты объединяют HTTP, извлечение документа и детектор; smoke обращается к API из frontend.
 
-Где смотреть — [tests/test_api.py](../tests/test_api.py), [infra/smoke.py](../infra/smoke.py).
+Где смотреть — [tests/components/backend/test_api.py](../tests/components/backend/test_api.py), [infra/smoke.py](../infra/smoke.py).
 
 ### 3.5 Есть smoke-тест работоспособности собранной системы или сервиса.
 
@@ -179,9 +181,9 @@ B0 — правила; H1 — дообученная spaCy для PERSON вме�
 
 ### 3.6 Измеряется покрытие тестами; критичные участки проекта покрыты осмысленно.
 
-**Частично.** Coverage измеряется для modeling, последнее покрытие 32,56%. Проверены ключевые правила, но весь проект и офлайн-модули покрыты не полностью.
+**Выполнено.** Порог совокупного покрытия строк и ветвей составляет 60%. Проверяются обработка файлов, OCR, изменение текста в интерфейсе, обучение и откат. Набор и исключения приведены в [отчёте](../tests/COVERAGE_REPORT.md).
 
-Где смотреть — [pyproject.toml](../pyproject.toml), [Makefile](../Makefile), [tests/test_baseline.py](../tests/test_baseline.py).
+Где смотреть — [pyproject.toml](../pyproject.toml), [Makefile](../Makefile), [tests/components/modeling/test_baseline.py](../tests/components/modeling/test_baseline.py).
 
 ### 3.7 Используется структурированное логирование и единый подход к диагностике ошибок.
 
@@ -191,9 +193,9 @@ B0 — правила; H1 — дообученная spaCy для PERSON вме�
 
 ### 3.8 Настроен CI в GitLab/GitHub с автоматическим запуском тестов и проверок качества.
 
-**Не выполнено.** GitHub Actions по решению автора отложен. Локальные hooks не засчитываются как hosted CI.
+**Выполнено.** [Проверка PR №31](https://github.com/ESBehtev/medical-deid/actions/runs/52144132336) на GitHub Actions прошла на Ubuntu. Ruff проверил код и форматирование, прошли все 93 теста. Покрытие составило 68,21% при пороге 60%. Отчёт `coverage.xml` опубликован в артефактах запуска.
 
-Где смотреть — [CONTRIBUTING.md](../CONTRIBUTING.md), [.pre-commit-config.yaml](../.pre-commit-config.yaml).
+Где смотреть — [workflow quality](../.github/workflows/quality.yaml), [отчёт о проверках](../tests/COVERAGE_REPORT.md).
 
 ### 3.9 CI формирует полезные результаты проверки и не позволяет незаметно слить неработающий код.
 
@@ -377,7 +379,7 @@ B0 — правила; H1 — дообученная spaCy для PERSON вме�
 
 ### 7.2 Конфигурации вынесены в ConfigMap/аналоги, секреты — в Secret или внешний secret storage.
 
-**Частично.** ConfigMap реализован. Kubernetes Secret и внешний secret storage не настроены; текущему локальному стеку прикладные секреты не требуются.
+**Частично.** Параметры находятся в ConfigMap. Только API получает необязательный Secret. В учебной конфигурации ключи не требуются, значения в Git не хранятся.
 
 Где смотреть — [infra/k8s/app.yaml](../infra/k8s/app.yaml), [infra/terraform/main.tf](../infra/terraform/main.tf).
 
@@ -421,7 +423,7 @@ B0 — правила; H1 — дообученная spaCy для PERSON вме�
 
 **Выполнено.** Сохраняются текущая и предыдущая версии образов; проверен реальный rollback. Откат не обещает восстановление всех прежних конфигураций.
 
-Где смотреть — [infra/delivery.py](../infra/delivery.py), [tests/test_delivery.py](../tests/test_delivery.py).
+Где смотреть — [infra/delivery.py](../infra/delivery.py), [tests/components/infra/test_delivery.py](../tests/components/infra/test_delivery.py).
 
 ### 8.1 Сервисы экспортируют технические и прикладные метрики в Prometheus или совместимую систему.
 
@@ -461,9 +463,9 @@ B0 — правила; H1 — дообученная spaCy для PERSON вме�
 
 ### 8.7 LLM-компонент работает через vLLM, Ollama, внешний API или другой выбранный runtime; параметры вынесены из кода.
 
-**Выполнено.** Qwen3 8B работает через Ollama на Mac. Адрес, модель, лимиты и timeout задаются окружением.
+**Выполнено.** Для Qwen3.5-4B используется [vLLM Metal на Mac](../infra/serve_vllm_metal.sh). Адрес, модель, лимиты и timeout задаются окружением.
 
-Где смотреть — [backend/review.py](../backend/review.py), [compose.yaml](../compose.yaml).
+Где смотреть — [клиент vLLM](../backend/inference.py), [параметры Compose](../compose.llm.yaml), [результаты проверки на сканах и тексте](ML_Design_Doc.md#vlm-comparison).
 
 ### 8.8 Настроен Langfuse или аналогичный LLMOps-инструмент для traces, prompts, latency, token usage/cost.
 
@@ -481,7 +483,7 @@ B0 — правила; H1 — дообученная spaCy для PERSON вме�
 
 **Выполнено.** Валидируются JSON, точные цитаты, диапазоны, числа и маркеры. Применение ручное, feedback сохраняется. Полная защита от prompt injection не гарантируется.
 
-Где смотреть — [backend/review.py](../backend/review.py), [tests/test_review.py](../tests/test_review.py), [frontend/app.py](../frontend/app.py).
+Где смотреть — [backend/review.py](../backend/review.py), [tests/components/backend/test_review.py](../tests/components/backend/test_review.py), [frontend/app.py](../frontend/app.py).
 
 ## Короткая демонстрация
 

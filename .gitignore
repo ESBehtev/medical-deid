@@ -10,6 +10,9 @@ artifacts/
 .coverage
 coverage.xml
 .ruff_cache/
+/.history-*.jsonl
+/.agents/worktrees/
+/.ci-worktree/
 
 # Локальная документация проекта и инструкции для Codex
 AGENTS.md

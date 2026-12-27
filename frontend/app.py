@@ -30,6 +30,8 @@ ERRORS = {
     "too_many_pages": "В PDF должно быть не больше пяти страниц.",
     "text_too_long": "После извлечения получилось больше 20 000 символов.",
     "image_too_large": "Изображение больше 20 мегапикселей.",
+    "vlm_unavailable": "Не удалось получить полный ответ vLLM. Проверь сервер модели или выбери Tesseract.",
+    "vlm_busy": "Модель занята. Повтори попытку после завершения предыдущего запроса.",
     "ocr_unavailable": "На сервере недоступен OCR.",
     "ocr_timeout": "Распознавание заняло слишком много времени.",
 }
@@ -62,7 +64,8 @@ def request_anonymization(upload, ocr_engine="tesseract"):
             headers={"X-Request-ID": request_id},
             files={"file": upload},
             params={"ocr_engine": ocr_engine},
-            timeout=httpx.Timeout(45, connect=3),
+            trust_env=False,
+            timeout=httpx.Timeout(135 if ocr_engine == "vlm" else 45, connect=3),
         )
     except httpx.RequestError:
         LOGGER.info(
@@ -100,6 +103,31 @@ def request_anonymization(upload, ocr_engine="tesseract"):
     return response.json()
 
 
+@st.cache_data(ttl=10, show_spinner=False)
+def capabilities(url):
+    """Cache only public server configuration, never the document."""
+    try:
+        response = httpx.get(f"{url}/readyz", timeout=2, trust_env=False)
+        if response.status_code in {200, 503}:
+            data = response.json()
+            if isinstance(data, dict):
+                return data
+    except (httpx.HTTPError, ValueError):
+        pass
+    return {}
+
+
+def invalidate_review():
+    for key in ("confirmed", "llm_review", "pending_edit"):
+        st.session_state.pop(key, None)
+
+
+def reset_result():
+    invalidate_review()
+    for key in ("result", "edited", "normalization", "ocr_original"):
+        st.session_state.pop(key, None)
+
+
 def main():
     st.set_page_config(page_title="Обезличивание меддокументов", layout="wide")
     st.title("Обезличивание меддокументов")
@@ -110,14 +138,27 @@ def main():
         st.session_state.nonce = nonce
         st.rerun()
 
+    features = capabilities(API_URL)
+    llm = features.get("llm_configured", False)
+    limit = features.get("llm_max_chars", 4000)
+    engines = ["tesseract"]
+    if features.get("ppocr_configured"):
+        engines.append("ppocr")
+    if features.get("vlm_configured"):
+        engines.append("vlm")
     ocr_engine = st.selectbox(
         "Распознавание сканов",
-        ["tesseract", "ppocr"],
+        engines,
         format_func=lambda value: {
             "tesseract": "Tesseract",
+            "vlm": "VLM · " + (features.get("inference_model") or "vLLM"),
             "ppocr": "PP-OCRv6 — кириллица",
         }[value],
     )
+    if ocr_engine == "vlm":
+        st.caption(
+            "Локальная VLM читает сканы и страницы PDF. Модель может изменить цифры или дописать текст. Используй вымышленные документы."
+        )
     mode = st.radio("Источник", ["Файл", "Буфер обмена"], horizontal=True)
     nonce = st.session_state.get("nonce", 0)
     upload = None
@@ -156,16 +197,10 @@ def main():
         source_id = (mode, ocr_engine, upload[0], hashlib.sha256(upload[1]).hexdigest())
     if source_id != st.session_state.get("source_id"):
         st.session_state.source_id = source_id
-        st.session_state.pop("result", None)
-        st.session_state.pop("edited", None)
-        st.session_state.pop("confirmed", None)
-        st.session_state.pop("normalization", None)
-        st.session_state.pop("ocr_original", None)
+        reset_result()
 
     if st.button("Обезличить", type="primary", disabled=upload is None):
-        st.session_state.pop("result", None)
-        st.session_state.pop("edited", None)
-        st.session_state.pop("confirmed", None)
+        reset_result()
         with st.spinner("Обрабатываю документ…"):
             try:
                 data = request_anonymization(upload, ocr_engine)
@@ -180,17 +215,23 @@ def main():
                 st.session_state.edited = data["anonymized_text"]
 
     if data := st.session_state.get("result"):
-        if (
+        if llm and (
             "ocr_may_miss_text" in data["warnings"]
             or "ocr_original" in st.session_state
         ):
-            if st.button("Предложить нормализацию OCR через LLM"):
-                source = st.session_state.get("ocr_original", data["extracted_text"])
+            source = st.session_state.get("ocr_original", data["extracted_text"])
+            if len(source) > limit:
+                st.caption(
+                    f"Нормализация OCR доступна до {limit} символов. Текст сохранён целиком."
+                )
+            elif st.button("Предложить нормализацию OCR через LLM"):
+                st.session_state.pop("normalization", None)
                 try:
                     with st.spinner("Нормализую OCR-текст…"):
                         response = httpx.post(
                             f"{API_URL}/api/v1/normalize",
                             json={"text": source},
+                            trust_env=False,
                             headers={"X-Request-ID": uuid4().hex},
                             timeout=110,
                         )
@@ -227,8 +268,8 @@ def main():
                         st.session_state.ocr_original = source
                         st.session_state.result = updated
                         st.session_state.edited = updated["anonymized_text"]
-                        st.session_state.pop("llm_review", None)
-                        st.session_state.pop("confirmed", None)
+                        invalidate_review()
+                        st.session_state.pop("normalization", None)
                         st.rerun()
                     except (httpx.HTTPError, ValueError) as exc:
                         st.error(str(exc))
@@ -236,7 +277,11 @@ def main():
         st.warning(
             "Проверь, что не осталось персональных данных и сохранился нужный текст."
         )
-        if "ocr_may_miss_text" in data["warnings"]:
+        if "vlm_verify_transcription" in data["warnings"]:
+            st.warning(
+                "Текст получен от VLM. Сверь со сканом ФИО, номера, дозы и даты перед выгрузкой."
+            )
+        elif "ocr_may_miss_text" in data["warnings"]:
             st.info("Использован OCR. Сверь распознанный текст со сканом.")
         if "docx_unsupported_content" in data["warnings"]:
             st.warning(
@@ -258,14 +303,22 @@ def main():
                 "Результат для правки",
                 key="edited",
                 height=300,
-                on_change=lambda: st.session_state.pop("confirmed", None),
+                on_change=invalidate_review,
             )
-        if st.button("Проверить остаточные данные с LLM"):
+        if llm and len(text) > limit:
+            st.caption(
+                f"Проверка с LLM доступна до {limit} символов. Текст сохранён целиком."
+            )
+        elif llm and st.button(
+            "Проверить остаточные данные с LLM", disabled=not text.strip()
+        ):
+            invalidate_review()
             with st.spinner("Проверяю текст…"):
                 try:
                     result = httpx.post(
                         f"{API_URL}/api/v1/review",
                         json={"text": text},
+                        trust_env=False,
                         headers={"X-Request-ID": uuid4().hex},
                         timeout=110,
                     )
@@ -284,7 +337,7 @@ def main():
                 except ValueError as exc:
                     st.error(str(exc))
         saved_review = st.session_state.get("llm_review")
-        if saved_review and saved_review[0] == text:
+        if llm and saved_review and saved_review[0] == text:
             review_data = saved_review[1]
             st.caption("Предложения LLM для ручной проверки")
             for finding in review_data["findings"]:
@@ -319,6 +372,7 @@ def main():
                     try:
                         httpx.post(
                             f"{API_URL}/api/v1/review/feedback",
+                            trust_env=False,
                             json={
                                 "run_id": review_data["run_id"],
                                 "accepted": accepted,

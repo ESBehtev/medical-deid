@@ -1,4 +1,13 @@
 .git
+.github
+.agents
+.ci-worktree
+.exec
+.jobs
+.history-*.jsonl
+scratch
+inbox
+**/private
 .env
 .env.*
 .venv

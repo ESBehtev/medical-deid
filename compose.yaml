@@ -1,5 +1,7 @@
 services:
   api:
+    environment:
+      DEID_TESS_LANG: ${DEID_TESS_LANG:-rus+eng}
     build:
       context: .
       dockerfile: backend/Dockerfile

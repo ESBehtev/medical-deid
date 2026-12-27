@@ -15,10 +15,10 @@ from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
-from backend.extract import ExtractionError, extract
+from backend.extract import ExtractionError, extract, tesseract_languages
 from modeling.baseline import detect, merge
 from modeling.clinical_rules import detect_clinical
-from modeling.clinical_test import alignment
+from modeling.clinical_test import alignment, field_outcome
 from modeling.meddies import records
 from modeling.ner import load_detector
 from modeling.release import verify
@@ -39,18 +39,15 @@ def redaction_map(text, spans):
     return "".join(chunks), mapping
 
 
-def quality(reference, transcript, gold, masked):
+def quality(reference, transcript, gold, masked, per_category=None):
     matched = alignment(reference, transcript)
     counts = Counter(gold=len(gold))
     sensitive = {index for span in gold for index in range(span.start, span.end)}
     for span in gold:
-        chars = [i for i in range(span.start, span.end) if not reference[i].isspace()]
-        if any(i not in matched for i in chars):
-            counts["ocr_loss"] += 1
-        elif all(matched[i] in masked for i in chars):
-            counts["fully_hidden"] += 1
-        else:
-            counts["detector_miss"] += 1
+        outcome = field_outcome(reference, span, matched, masked)
+        counts[outcome] += 1
+        if per_category is not None:
+            per_category.setdefault(span.type, Counter())[outcome] += 1
     aligned_sensitive = {
         i for i in sensitive if i in matched and not reference[i].isspace()
     }
@@ -123,6 +120,7 @@ def run(config_path, output, limit=None):
             (root / "test.jsonl").read_bytes()
         ).hexdigest(),
         "release_version": release["version"],
+        "tesseract_languages": tesseract_languages(),
         "platform": platform.platform(),
         "tesseract": subprocess.check_output(
             ["tesseract", "--version"], text=True

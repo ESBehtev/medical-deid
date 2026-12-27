@@ -219,21 +219,28 @@ def alignment(reference, transcript):
     }
 
 
-def score_ocr(source, transcript, entities, detector):
+def field_outcome(source, span, matched, masked):
+    """Assign one outcome per gold field. An OCR loss takes precedence."""
+    chars = [i for i in range(span.start, span.end) if not source[i].isspace()]
+    if any(i not in matched for i in chars):
+        return "ocr_loss"
+    if all(matched[i] in masked for i in chars):
+        return "fully_hidden"
+    return "detector_miss"
+
+
+def score_ocr(source, transcript, entities, detector, per_category=None):
     matched = alignment(source, transcript)
     masked = {
         i for span in merge(detector(transcript)) for i in range(span.start, span.end)
     }
     totals = Counter()
     for span in entities:
-        chars = [i for i in range(span.start, span.end) if not source[i].isspace()]
+        outcome = field_outcome(source, span, matched, masked)
         totals["gold"] += 1
-        if any(i not in matched for i in chars):
-            totals["ocr_loss"] += 1
-        elif all(matched[i] in masked for i in chars):
-            totals["fully_hidden"] += 1
-        else:
-            totals["detector_miss"] += 1
+        totals[outcome] += 1
+        if per_category is not None:
+            per_category.setdefault(span.type, Counter())[outcome] += 1
     return totals
 
 
@@ -243,6 +250,7 @@ def ocr(root, tessdata, detector, count, serving=False):
     out = {}
     for variant, suffix in (("clean", ".png"), ("degraded", "-degraded.jpg")):
         totals = Counter(pages=0, gold=0, fully_hidden=0, ocr_loss=0, detector_miss=0)
+        per_category = {}
         for doc_id, text, entities in records(root / "test.jsonl"):
             if totals["pages"] >= count:
                 break
@@ -279,10 +287,17 @@ def ocr(root, tessdata, detector, count, serving=False):
             a, b = " ".join(text.split()), " ".join(transcript.split())
             totals["edits"] += Levenshtein.distance(a, b)
             totals["characters"] += len(a)
-            totals.update(score_ocr(text, transcript, entities, detector))
+            counts = score_ocr(text, transcript, entities, detector, per_category)
+            totals.update(counts)
+            totals["pages_with_ocr_loss"] += counts["ocr_loss"] > 0
+            totals["pages_with_detector_miss"] += counts["detector_miss"] > 0
+            totals["pages_with_incomplete_mask"] += (
+                counts["fully_hidden"] < counts["gold"]
+            )
             totals["pages"] += 1
         out[variant] = {
             **totals,
+            "per_category": dict(sorted(per_category.items())),
             "cer": totals["edits"] / totals["characters"],
             "full_mask_recall": totals["fully_hidden"] / totals["gold"],
         }
@@ -326,12 +341,22 @@ def main():
         "text": evaluate(records(path), detector=detector),
     }
     if args.tessdata:
+        languages = "rus"
+        if args.serving:
+            from backend.extract import tesseract_languages
+
+            languages = tesseract_languages()
+        report["tesseract_languages"] = languages
+        report["language_files"] = {
+            lang: hashlib.sha256(
+                (args.tessdata / f"{lang}.traineddata").read_bytes()
+            ).hexdigest()
+            for lang in languages.split("+")
+        }
         report["tesseract"] = subprocess.check_output(
             ["tesseract", "--version"], text=True
         ).splitlines()[0]
-        report["tessdata_sha256"] = hashlib.sha256(
-            (args.tessdata / "rus.traineddata").read_bytes()
-        ).hexdigest()
+        report["tessdata_sha256"] = report["language_files"]["rus"]
         report["ocr"] = ocr(
             args.root, args.tessdata, detector, args.pages, serving=args.serving
         )

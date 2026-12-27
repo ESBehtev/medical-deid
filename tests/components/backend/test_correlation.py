@@ -16,6 +16,7 @@ class CorrelationTests(unittest.TestCase):
         ):
 
             def post(url, **kwargs):
+                self.assertIs(kwargs.pop("trust_env"), False)
                 return client.post("/api/v1/anonymize", **kwargs)
 
             with (

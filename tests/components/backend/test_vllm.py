@@ -1,0 +1,137 @@
+import base64
+import io
+import json
+import os
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from backend.app import app
+from backend.extract import ExtractionError, extract
+from backend.inference import LOCK, chat, endpoint
+
+CONFIG = {
+    "DEID_LLM_URL": "http://127.0.0.1:18088/v1",
+    "DEID_VLM_ENABLED": "1",
+    "DEID_MODEL": "",
+}
+
+
+def scan():
+    buf = io.BytesIO()
+    Image.new("RGB", (80, 60), "white").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def completion(content, reason="stop"):
+    return json.dumps(
+        {
+            "choices": [{"finish_reason": reason, "message": {"content": content}}],
+            "usage": {"prompt_tokens": 76, "completion_tokens": 19},
+        }
+    ).encode()
+
+
+@patch.dict(os.environ, CONFIG)
+class VllmTests(unittest.TestCase):
+    def test_text_schema_and_usage(self):
+        with patch("backend.inference.HTTPConnection") as factory:
+            response = factory.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = completion('{"findings":[]}')
+            text, tokens = chat([], schema={"type": "object"}, max_tokens=50, timeout=1)
+            self.assertEqual(json.loads(text), {"findings": []})
+            self.assertEqual(tokens, {"input_tokens": 76, "output_tokens": 19})
+            call = factory.return_value.request.call_args
+            self.assertEqual(call.args, ("POST", "/v1/chat/completions"))
+            payload = json.loads(call.kwargs["body"])
+            self.assertEqual(payload["response_format"]["type"], "json_schema")
+            self.assertFalse(payload["chat_template_kwargs"]["enable_thinking"])
+            factory.return_value.close.assert_called_once()
+
+    def test_vlm_transcript_uses_ordinary_redaction(self):
+        with (
+            patch("backend.inference.HTTPConnection") as factory,
+            patch("backend.app.has_russian_ocr", return_value=True),
+            TestClient(app) as client,
+        ):
+            self.assertTrue(client.get("/readyz").json()["vlm_configured"])
+            response = factory.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = completion(
+                "Пациент: Учебнов Павел. Контроль через 14 дней."
+            )
+            result = client.post(
+                "/api/v1/anonymize?ocr_engine=vlm",
+                files={"file": ("sample.png", scan())},
+            )
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(
+                result.json()["anonymized_text"],
+                "Пациент: [PERSON]. Контроль через 14 дней.",
+            )
+            self.assertIn("vlm_verify_transcription", result.json()["warnings"])
+            payload = json.loads(factory.return_value.request.call_args.kwargs["body"])
+            url = payload["messages"][1]["content"][0]["image_url"]["url"]
+            self.assertTrue(url.startswith("data:image/png;base64,"))
+            self.assertTrue(base64.b64decode(url.split(",")[1]).startswith(b"\x89PNG"))
+            self.assertNotIn("response_format", payload)
+
+    def test_no_remote_endpoint_or_redirect(self):
+        for url in (
+            "https://example.test",
+            "http://example.test/v1",
+            "http://user@localhost:8000",
+            "http://localhost:8000/other",
+        ):
+            with self.subTest(url=url), patch.dict(os.environ, {"DEID_LLM_URL": url}):
+                with self.assertRaises(ValueError):
+                    endpoint()
+        with patch("backend.inference.HTTPConnection") as factory:
+            factory.return_value.getresponse.return_value.status = 307
+            with self.assertRaises(ValueError):
+                chat([], max_tokens=5, timeout=1)
+            factory.return_value.request.assert_called_once()
+
+    def test_truncated_or_malformed_response_is_rejected(self):
+        for raw in (
+            completion("текст", "length"),
+            completion(""),
+            b"{}",
+            b"x" * 128001,
+            b"not-json",
+        ):
+            with (
+                self.subTest(size=len(raw)),
+                patch("backend.inference.HTTPConnection") as factory,
+            ):
+                response = factory.return_value.getresponse.return_value
+                response.status = 200
+                response.read.return_value = raw
+                with self.assertRaises(ExtractionError) as error:
+                    extract(scan(), ".png", ocr_engine="vlm")
+                self.assertEqual(error.exception.code, "vlm_unavailable")
+                self.assertFalse(LOCK.locked())
+
+    def test_no_fallback_on_disabled_busy_timeout_or_empty(self):
+        with patch("backend.vision.chat") as mocked:
+            with patch.dict(os.environ, {"DEID_VLM_ENABLED": "0"}):
+                with self.assertRaises(ExtractionError) as error:
+                    extract(scan(), ".png", ocr_engine="vlm")
+                self.assertEqual(error.exception.status, 503)
+            with LOCK, self.assertRaises(ExtractionError) as error:
+                extract(scan(), ".png", ocr_engine="vlm")
+            self.assertEqual(error.exception.code, "vlm_busy")
+            self.assertEqual(extract(b"Text", ".txt", ocr_engine="vlm"), ("Text", []))
+            mocked.assert_not_called()
+            mocked.side_effect = TimeoutError
+            with self.assertRaises(ExtractionError) as error:
+                extract(scan(), ".png", ocr_engine="vlm")
+            self.assertEqual(error.exception.status, 504)
+            mocked.side_effect = None
+            mocked.return_value = ("<EMPTY>", {})
+            with self.assertRaises(ExtractionError) as error:
+                extract(scan(), ".png", ocr_engine="vlm")
+            self.assertEqual(error.exception.status, 422)

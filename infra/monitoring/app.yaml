@@ -246,18 +246,6 @@ spec:
   - port: 3000
     targetPort: 3000
 ---
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: llm-traces
-  namespace: medical-deid
-spec:
-  accessModes:
-  - ReadWriteOnce
-  resources:
-    requests:
-      storage: 1Gi
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
