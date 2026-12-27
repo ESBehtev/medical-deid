@@ -1,0 +1,21 @@
+%% D6. Развёртывание в локальном Kubernetes и мониторинг.
+flowchart TB
+    dev["Разработчик"] --> build["Docker build и kind load"]
+    build --> tf["Terraform · образы и манифесты"]
+    tf <--> store["История версий для отката"]
+    user2(["Пользователь"]) -->|"port-forward 8502"| svcfe
+    subgraph cluster["kind · namespace medical-deid"]
+        svcfe["Service frontend"] --> fepod["Streamlit"]
+        fepod -->|"HTTP"| svcapi["Service api · 8000"]
+        svcapi --> apipod["FastAPI"]
+        cm["ConfigMap"] --> fepod
+        cm --> apipod
+        secret["Необязательный Secret"] -.-> apipod
+        apipod -->|"Запись телеметрии"| pvc[("PVC llm-traces")]
+        llmflow["MLflow"] -->|"Чтение SQLite"| pvc
+        graf["Grafana"] -->|"Запросы"| prom["Prometheus"]
+        prom -->|"GET /metrics"| svcapi
+        prom --> rules["Оповещения"]
+    end
+    tf --> cluster
+    apipod -.->|"VLM и проверка текста"| host["vLLM Metal на Mac"]

@@ -100,6 +100,54 @@ make setup
 
 Этот прогон использует локальный Tesseract. Версия и контрольная сумма языкового файла записываются в отчёт. Учебный набор состоит из четырёх шаблонов и служит для сравнения двух режимов.
 
+### Сравнение языков и отдельный контроль текстов
+
+Контрольные тексты создаются в памяти из [четырёх шаблонов](../modeling/control_forms.py). Подготовка данных не требуется. Отчёт включает SHA-256 набора, число документов с неполным скрытием, строгие метрики и полное скрытие по каждому классу. Смена форм требует новой версии набора.
+
+```bash
+make evaluate-control
+make evaluate-control DEID_MODEL=artifacts/releases/h1-20261206
+```
+
+Для парного сравнения OCR нужны `artifacts/clinical/test.jsonl`, сканы, выпуск H1 и файлы `rus.traineddata`, `eng.traineddata`. На Mac английский файл обычно установлен вместе с Homebrew Tesseract. Можно скопировать его в каталог с русской моделью из `$(brew --prefix)/share/tessdata/eng.traineddata`. Сверьте хеши и версию Tesseract в двух отчётах. Для запуска из корня проекта в Bash или Zsh:
+
+```bash
+out="$(mktemp -d)"
+for lang in rus rus+eng; do
+  DEID_TESS_LANG="$lang" .venv/bin/python -m modeling.clinical_test \
+    --root artifacts/clinical evaluate --serving --pages 100 \
+    --tessdata artifacts/ocr/tessdata --model artifacts/releases/h1-20261206 \
+    --output "$out/h1-$lang.json"
+done
+printf 'Отчёты в %s\n' "$out"
+```
+
+Ошибки OCR и детектора считаются отдельно. Метрика `pages_with_incomplete_mask` показывает, на скольких страницах хотя бы один идентификатор не получил полного зачёта. Если на странице есть оба вида ошибок, она учитывается один раз.
+
+<a id="api-quality"></a>
+
+### Качество работающего API
+
+Нужны окружение `make setup-test`, подготовленный выпуск H1 и синтетические сканы в `artifacts/clinical/scans`. Тестовый проект Compose публикует только API на loopback. Его можно запустить рядом с интерфейсом. Для VLM предварительно запустите `make vllm-serve`.
+
+```bash
+export DEID_RELEASE=h1-20261206
+compose_quality() {
+  docker compose -p medical-deid-quality -f compose.yaml -f compose.release.yaml \
+    -f compose.ocr.yaml -f compose.llm.yaml -f compose.benchmark.yaml "$@"
+}
+compose_quality up -d --build --wait api
+mkdir -p artifacts/reviews
+.venv/bin/python -m infra.api_quality --pages 100 > artifacts/reviews/tesseract.json
+.venv/bin/python -m infra.api_quality --pages 10 --engine tesseract > artifacts/reviews/tesseract-small.json
+.venv/bin/python -m infra.api_quality --pages 10 --engine vlm > artifacts/reviews/vlm-small.json
+compose_quality down
+```
+
+Уберите `-f compose.ocr.yaml`, если не подготовлены веса PP-OCR. Для сравнения этого движка задайте `--engine ppocr`. Без `--pages` проверяются только 40 контрольных и 200 исходных текстов. При `--pages N` к ним добавляются первые N оригиналов в двух вариантах. Для сравнения движков N должен совпадать. Две последние команды оценки повторяют [опыт с Qwen и Tesseract](ML_Design_Doc.md#vlm-comparison) на десяти парах сканов.
+
+Отчёт не содержит документов. Он показывает долю полностью скрытых полей, потери OCR, ошибки детектора по категориям, CER и медиану времени обработки API. Счётчик `documents_with_number_changes` сравнивает последовательности групп цифр до и после OCR. Даже изменение пробелов внутри номера может изменить группировку. Это повод для проверки, а не число клинических ошибок.
+
 ## Проверка OCR на русских страницах
 
 Используется [ru-ocr-benchmark-hard](https://huggingface.co/datasets/metrika-labs/ru-ocr-benchmark-hard), конфигурация `pages`, набор `test` (Apache-2.0). Скрипт считает micro-CER: число посимвольных правок, делённое на длину эталонного текста. Перед сравнением нормализуются Unicode и пробелы, регистр и пунктуация сохраняются. Результат показывает качество распознавания страниц. Для оценки скрытия персональных данных нужен отдельный меднабор с разметкой сущностей.
@@ -249,10 +297,24 @@ make k8s-status
 make k8s-ui
 ```
 
+При первом запуске `infra/k8s/app.yaml` создаёт PVC `llm-traces` для API. В манифесте мониторинга тот же том подключается к llmflow. Проверьте, что `kubectl --kubeconfig artifacts/tooling/kubeconfig -n medical-deid get pvc llm-traces` показывает Bound. В Terraform блок moved сохраняет адрес существующего тома при переходе из monitoring в app. После изменения ConfigMap применяйте конфигурацию через Terraform, хеш настроек в шаблоне пода инициирует обновление.
+
 Интерфейс доступен на http://127.0.0.1:8502, пока работает port-forward.
 API доступен frontend внутри кластера по `http://api:8000`.
-Настройки вынесены в ConfigMap. Секреты этому локальному запуску не требуются.
-Kubeconfig хранится в игнорируемом каталоге артефактов.
+Настройки вынесены в ConfigMap.
+Секреты этому локальному запуску не требуются: объект Secret `medical-deid`
+описан в `infra/k8s/secret.yaml` без значений — ключи задаются командой
+`kubectl create secret generic` на машине оператора, в репозиторий они не
+попадают. Только API ссылается на Secret с `optional: true`, поэтому
+кластер работает и без него. Kubeconfig хранится в игнорируемом каталоге артефактов.
+
+Внешний доступ оставлен как ClusterIP с port-forward (`make k8s-ui` для
+интерфейса и аналогичные команды для Grafana и Prometheus). Это локальный
+учебный кластер на одном компьютере: порты наружу не публикуются, а kind
+не имеет LoadBalancer по умолчанию. Добавление NodePort или Ingress дало бы
+доступ извне без аутентификации, что для сервиса с медицинскими
+(пусть и синтетическими) данными избыточно. Если понадобится доступ с
+другого устройства, безопаснее туннель SSH, чем открытый порт.
 
 В образ API включаются выбранный выпуск H1 и веса PP-OCR.
 Версию можно задать перед сборкой через `DEID_RELEASE`; по умолчанию
@@ -362,22 +424,12 @@ kubectl --kubeconfig artifacts/tooling/kubeconfig -n medical-deid logs deploymen
 
 ### LLM-контроль и нормализация OCR
 
-Используется установленная локальная Qwen3 8B через Ollama на Mac:
+[Инструкция для Apple Silicon](../README.md#подключение-llm) описывает установку vLLM Metal и Qwen3.5-4B. Основной API и среда модели разделены. Для запуска сервера используйте `make vllm-serve`. После загрузки весов проверьте `curl -fsS http://127.0.0.1:18088/v1/models`.
 
-```bash
-ollama serve
-# В другом терминале, если модели ещё нет
-ollama pull qwen3:8b
-make llm-ui
-```
-
-В Kubernetes адрес Ollama задаётся в ConfigMap через `DEID_LLM_URL`
-(`http://host.docker.internal:11434`), модель — `DEID_LLM_MODEL`,
-тайм-аут — `DEID_LLM_TIMEOUT`. Ollama использует ресурсы Mac, включая Metal.
-Прямой локальный API можно настроить этими же переменными.
+В Compose и в ConfigMap Kubernetes адрес сервера задаёт `DEID_LLM_URL=http://host.docker.internal:18088/v1`. При запуске Python на Mac укажите `http://127.0.0.1:18088/v1`. Имя сервиса задаёт `DEID_LLM_MODEL=qwen3.5-4b-mlx-4bit`, чтение изображений включает `DEID_VLM_ENABLED=1`. В Kubernetes команда `make llm-ui` открывает интерфейс MLflow. Время ответа на текст ограничивает `DEID_LLM_TIMEOUT`, на документ в режиме VLM отведено 120 секунд.
 
 После OCR кнопка «Предложить нормализацию OCR через LLM» показывает исходник,
-предложенный текст и diff. Изменения чисел и маркеров скрытия отклоняются.
+предложенный текст и diff. Допускаются изменения пробелов и подмена визуально близких букв. Изменения чисел и маркеров отклоняются.
 Применение запускает обезличивание заново. Исходный OCR остаётся в сеансе.
 
 Для результата доступна кнопка «Проверить остаточные данные с LLM».
@@ -402,10 +454,10 @@ SQLite и артефакты хранятся на PVC `llm-traces`.
 Версионный синтетический evaluation-набор и его запуск:
 
 ```bash
-DEID_LLM_URL=http://127.0.0.1:11434 make llm-evaluate
+DEID_LLM_URL=http://127.0.0.1:18088/v1 make llm-evaluate LLM_REPORT=artifacts/llm/vllm-evaluation.json
 ```
 
-Отчёт находится в `artifacts/llm/evaluation.json`.
+Отчёт команды выше находится в `artifacts/llm/vllm-evaluation.json`. Параметр `LLM_REPORT` позволяет сохранить предыдущий результат.
 
 Версии промптов выбираются через `DEID_REVIEW_PROMPT` (`review-v1`, `review-v2` или
 `review-v3`) и `DEID_NORMALIZE_PROMPT` (`normalize-v1`).
@@ -416,8 +468,7 @@ DEID_LLM_URL=http://127.0.0.1:11434 make llm-evaluate
 `deid-review/2`, `deid-review/3` и `deid-normalize/1`. При регистрации проверяется,
 что существующая версия содержит тот же текст.
 MLflow-контейнер ограничен 1536 МиБ, job executor отключён.
-На небольшом наборе разработки текущий промпт прошёл 7 из 8 проверок;
-результаты полного контура приведены в разделе общего сравнения ниже.
+На локальной Qwen3.5-4B через vLLM 27 декабря пройдены все 8 текстовых проверок. В исходном эксперименте на Qwen3 8B результат составил 7 из 8. Этот набор использовался при разработке подсказок.
 
 Review-v3 исключает уже скрытые маркеры и уточняет поиск искажённых OCR email.
 
@@ -445,7 +496,7 @@ make secrets
 H1/Tesseract, H1/PP-OCR и H1/PP-OCR с нормализацией, review либо обоими этапами.
 
 ```bash
-DEID_LLM_URL=http://127.0.0.1:11434 make compare-final
+DEID_LLM_URL=http://127.0.0.1:18088/v1 make compare-final
 ```
 
 Каталог вывода должен быть новым; его можно задать через `COMPARISON_OUTPUT`.

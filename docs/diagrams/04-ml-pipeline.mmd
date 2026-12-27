@@ -1,0 +1,16 @@
+flowchart TB
+    ds["Meddies · Parquet"] --> prep["Проверка разметки и дубликатов"]
+    prep --> files["Разбиение по семействам шаблонов"]
+    files -->|train| train["Дообучение H1"]
+    cfg["Конфигурация TOML"] --> exp["Запуск эксперимента"]
+    exp --> train
+    train --> eval["Оценка на validation"]
+    files -->|validation| eval
+    exp -.-> track["MLflow · параметры и метрики"]
+    eval -.-> track
+    eval --> select{"Выбран завершённый прогон?"}
+    select -->|Нет| cfg
+    select -->|Да| rel["Проверка загрузки и выпуск"]
+    rel --> dvc["Версия в DVC"]
+    dvc --> mount["Подключение весов для чтения"]
+    mount --> api["Проверка в API"]

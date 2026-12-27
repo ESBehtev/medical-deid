@@ -1,0 +1,15 @@
+flowchart TB
+    rev["Ревизия Meddies"] --> sha["Хеш источника и разбиение"]
+    sha --> run["Эксперимент H1"]
+    conf["Конфигурация и seed"] --> run
+    commit["Git commit и git_dirty"] --> run
+    run --> model["Веса spaCy"]
+    run --> metrics["Метрики validation"]
+    run --> meta["Манифест прогона"]
+    model --> reljson["release.json"]
+    meta --> reljson
+    metrics --> reljson
+    reljson --> dvc["Указатель DVC"]
+    dvc --> api{"Контрольные суммы верны?"}
+    api -->|Да| resp["Версия модели в API"]
+    api -->|Нет| reject["Остановка загрузки"]
