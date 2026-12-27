@@ -12,6 +12,6 @@
 
 Для тестов в чистом окружении используйте `make setup-test`. Для разработки с PP-OCR подходит `make setup`. Обе команды устанавливают spaCy и русскую модель. Версии пакетов берутся из uv.lock.
 
-[Workflow quality](.github/workflows/quality.yaml) запускает `make setup-test` и `make check` для PR и push в main. В проверку входят Ruff, unittest с покрытием и оценка B0. Порог задаётся один раз в pyproject.toml. Отчёт coverage.xml прикладывается к успешному запуску. После первого прогона на GitHub проверьте статус quality и настройте его как обязательный для main, если это разрешено в репозитории.
+[Workflow quality](.github/workflows/quality.yaml) запускает `make setup-test` и `make check` для PR и push в main. В проверку входят Ruff, unittest с покрытием и оценка B0. Порог задаётся один раз в pyproject.toml. Отчёт coverage.xml прикладывается к успешному запуску. Перед слиянием проверьте результат `quality` для последнего коммита PR. Серверная защита ветки main пока не настроена.
 
 Образы, OCR с реальными движками и развёртывание проверяются отдельно по [инструкции](docs/RUNBOOK.md).
