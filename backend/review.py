@@ -7,15 +7,20 @@ import os
 import re
 import time
 from pathlib import Path
-from threading import Lock
-from urllib.request import ProxyHandler, Request, build_opener
+from backend.inference import LOCK, chat, model_name
 
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
 TYPES = Literal["PERSON", "EMAIL", "PHONE", "PASSPORT", "OMS", "SNILS", "BIRTH_DATE"]
-LOCK = Lock()
+LLM_MAX_CHARS = 4000
 PROMPTS = Path(__file__).with_name("prompts")
+LOOKALIKES = str.maketrans("ABCEHKMOPTXaceopxy", "АВСЕНКМОРТХасеорху")
+
+
+def normalization_key(text):
+    """Allow only spacing and visually similar Latin/Cyrillic characters."""
+    return "".join(text.translate(LOOKALIKES).split())
 
 
 class Finding(BaseModel):
@@ -30,7 +35,7 @@ class Findings(BaseModel):
 
 
 class ReviewInput(BaseModel):
-    text: str = Field(min_length=1, max_length=4000)
+    text: str = Field(min_length=1, max_length=LLM_MAX_CHARS)
 
 
 def register_prompts():
@@ -124,7 +129,7 @@ def review(text, request_id, task="review"):
                     "prompt_uri": "prompts:/deid-" + prompt_version.replace("-v", "/"),
                 }
             )
-            model = os.getenv("DEID_LLM_MODEL", "qwen3:8b")
+            model = model_name()
             mlflow.log_params(
                 {
                     "model": model,
@@ -147,11 +152,8 @@ def review(text, request_id, task="review"):
                         + prompt_version.replace("-v", "/"),
                     }
                 )
-                payload = {
-                    "model": model,
-                    "stream": False,
-                    "think": False,
-                    "messages": [
+                content, tokens = chat(
+                    [
                         {"role": "system", "content": prompt_text},
                         {
                             "role": "user",
@@ -160,29 +162,11 @@ def review(text, request_id, task="review"):
                             ),
                         },
                     ],
-                    "format": response_schema,
-                    "options": {
-                        "temperature": 0,
-                        "num_predict": 2048 if task == "normalize" else 512,
-                        "num_ctx": 4096,
-                    },
-                }
-                opener = build_opener(ProxyHandler({}))
-                with opener.open(
-                    Request(
-                        os.environ["DEID_LLM_URL"].rstrip("/") + "/api/chat",
-                        data=json.dumps(payload).encode(),
-                        headers={"Content-Type": "application/json"},
-                    ),
+                    schema=response_schema,
+                    max_tokens=2048 if task == "normalize" else 512,
                     timeout=float(os.getenv("DEID_LLM_TIMEOUT", "90")),
-                ) as response:
-                    raw = response.read(128_001)
-                if len(raw) > 128_000:
-                    raise ValueError("review_invalid_response")
-                data = json.loads(raw)
-                if not data.get("done") or data.get("done_reason") == "length":
-                    raise ValueError("review_invalid_response")
-                parsed = schema.model_validate_json(data["message"]["content"])
+                )
+                parsed = schema.model_validate_json(content)
                 if task == "normalize":
                     if re.findall(r"\d+", text) != re.findall(r"\d+", parsed.text):
                         raise ValueError("normalization_changed_numbers")
@@ -192,6 +176,8 @@ def review(text, request_id, task="review"):
                         raise ValueError("normalization_changed_markers")
                     if not 0.75 <= len(parsed.text) / len(text) <= 1.25:
                         raise ValueError("normalization_changed_length")
+                    if normalization_key(text) != normalization_key(parsed.text):
+                        raise ValueError("normalization_changed_content")
                 findings = []
                 for item in parsed.findings if task == "review" else []:
                     if re.fullmatch(
@@ -220,8 +206,7 @@ def review(text, request_id, task="review"):
                 ):
                     raise ValueError("overlapping_findings")
                 usage = {
-                    "input_tokens": data.get("prompt_eval_count", 0),
-                    "output_tokens": data.get("eval_count", 0),
+                    **tokens,
                     "latency_seconds": time.monotonic() - started,
                     "findings": len(findings),
                     "external_api_cost": 0,

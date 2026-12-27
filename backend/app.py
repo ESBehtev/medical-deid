@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import time
 from contextlib import asynccontextmanager
+from importlib.util import find_spec
 from pathlib import Path
 from threading import Lock
 from typing import Annotated
@@ -20,8 +21,9 @@ from backend.metrics import CHARACTERS, ENTITIES, OCR, Metrics
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.correlation import Correlation
-from backend.review import ReviewInput, feedback, review
-from backend.extract import ExtractionError, extract
+from backend.inference import model_name, vision_enabled
+from backend.review import LLM_MAX_CHARS, ReviewInput, feedback, review
+from backend.extract import ExtractionError, extract, tesseract_languages
 from modeling.baseline import detect, redact
 from modeling.clinical_rules import detect_clinical
 
@@ -109,7 +111,7 @@ def has_russian_ocr(tessdata):
         )
     except (OSError, subprocess.SubprocessError):
         return False
-    return "rus" in result.splitlines()
+    return set(tesseract_languages().split("+")).issubset(result.splitlines())
 
 
 @asynccontextmanager
@@ -173,6 +175,14 @@ def ready(response: Response):
         "status": "ready" if app.state.ocr_ready else "degraded",
         "model": app.state.version,
         "ocr": app.state.ocr_ready,
+        "tesseract_languages": tesseract_languages(),
+        "ppocr_configured": Path(os.getenv("DEID_PPOCR_MODEL", "")).is_file()
+        and find_spec("rapidocr") is not None
+        and find_spec("onnxruntime") is not None,
+        "llm_configured": bool(os.getenv("DEID_LLM_URL")),
+        "llm_max_chars": LLM_MAX_CHARS,
+        "vlm_configured": vision_enabled(),
+        "inference_model": model_name() if os.getenv("DEID_LLM_URL") else None,
     }
 
 
@@ -187,14 +197,18 @@ def anonymize(
     kind = Path(file.filename or "").suffix.lower()
     if kind not in FORMATS:
         return failure(request, 415, "unsupported_format")
-    if ocr_engine not in {"tesseract", "ppocr"}:
+    if ocr_engine not in {"tesseract", "ppocr", "vlm"}:
         return failure(request, 422, "invalid_ocr_engine")
     payload = file.file.read(MAX_FILE + 1)
     if len(payload) > MAX_FILE:
         return failure(request, 413, "upload_too_large")
     try:
         text, extraction_warnings = extract(
-            payload, kind, app.state.tessdata, ocr_engine=ocr_engine
+            payload,
+            kind,
+            app.state.tessdata,
+            timeout=120 if ocr_engine == "vlm" else 30,
+            ocr_engine=ocr_engine,
         )
         with app.state.detector_lock:
             entities = detect_clinical(text, app.state.detector)

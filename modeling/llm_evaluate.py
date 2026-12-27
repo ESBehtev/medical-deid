@@ -1,5 +1,6 @@
 """Evaluate optional review and normalization on versioned synthetic cases."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -8,10 +9,16 @@ from uuid import uuid4
 
 import mlflow
 
+from backend.inference import model_name
 from backend.review import PROMPTS, review
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output", type=Path, default=Path("artifacts/llm/evaluation.json")
+    )
+    args = parser.parse_args()
     source = Path("configs/llm/evaluation.json")
     mlflow.set_tracking_uri(
         os.getenv("MLFLOW_TRACKING_URI", "sqlite:///artifacts/mlflow/tracking.db")
@@ -48,7 +55,7 @@ def main():
             "review": os.getenv("DEID_REVIEW_PROMPT", "review-v3"),
             "normalize": os.getenv("DEID_NORMALIZE_PROMPT", "normalize-v1"),
         },
-        "model": os.getenv("DEID_LLM_MODEL", "qwen3:8b"),
+        "model": model_name(),
         "cases": rows,
         "passed": sum(row["passed"] for row in rows),
         "total": len(rows),
@@ -57,7 +64,7 @@ def main():
         name: hashlib.sha256((PROMPTS / (name + ".txt")).read_bytes()).hexdigest()
         for name in report["prompt_versions"].values()
     }
-    output = Path("artifacts/llm/evaluation.json")
+    output = args.output
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")
 

@@ -1,11 +1,15 @@
-.PHONY: setup test evaluate lint coverage check hooks
+.PHONY: setup setup-test test evaluate lint coverage check hooks
 
-PYTHON ?= python3
+PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
+TEST_EXTRAS = --extra api --extra ui --extra ner --extra ocr
 UV ?= $(if $(wildcard artifacts/tooling/uv),./artifacts/tooling/uv,uv)
 export UV_CACHE_DIR ?= $(CURDIR)/artifacts/tooling/cache
 
 setup:
-	$(UV) sync --locked --extra ocr --extra ner --extra api --extra ui --extra neural-ocr
+	$(UV) sync --locked $(TEST_EXTRAS) --extra neural-ocr
+
+setup-test:
+	$(UV) sync --locked $(TEST_EXTRAS)
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v
@@ -13,16 +17,20 @@ test:
 evaluate:
 	$(PYTHON) -m modeling.evaluate
 
+.PHONY: evaluate-control
+evaluate-control:
+	$(PYTHON) -m modeling.control_forms $(if $(DEID_MODEL),--model "$(DEID_MODEL)")
+
 lint:
 	$(UV) run --locked --inexact ruff check backend frontend infra modeling tests
 	$(UV) run --locked --inexact ruff format --check backend frontend infra modeling tests
 
 coverage:
-	$(UV) run --locked --inexact --extra api --extra ui coverage run -m unittest discover -s tests -v
+	$(UV) run --locked --inexact $(TEST_EXTRAS) coverage run -m unittest discover -s tests -v
 	$(UV) run --locked --inexact coverage report
 	$(UV) run --locked --inexact coverage xml
 
-check: lint coverage
+check: lint coverage evaluate
 
 hooks:
 	$(UV) run --locked --inexact pre-commit install --hook-type pre-commit --hook-type pre-push
@@ -79,8 +87,9 @@ prometheus-ui:
 	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/prometheus 9090:9090 --address 127.0.0.1
 
 .PHONY: llm-evaluate llm-ui
+LLM_REPORT ?= artifacts/llm/evaluation.json
 llm-evaluate:
-	.venv/bin/python -m modeling.llm_evaluate
+	$(PYTHON) -m modeling.llm_evaluate --output "$(LLM_REPORT)"
 llm-ui:
 	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/llmflow 5002:5000 --address 127.0.0.1
 
@@ -92,3 +101,15 @@ secrets:
 COMPARISON_OUTPUT ?= artifacts/comparison/final
 compare-final:
 	.venv/bin/python -m modeling.final_compare --output $(COMPARISON_OUTPUT)
+
+.PHONY: diagrams
+diagrams:
+	$(PYTHON) -m infra.sync_diagrams
+
+.PHONY: vllm-setup vllm-serve
+vllm-setup:
+	sh infra/setup_vllm_metal.sh
+	sh infra/download_vlm.sh
+
+vllm-serve:
+	sh infra/serve_vllm_metal.sh
