@@ -30,3 +30,28 @@ class DeliveryTests(unittest.TestCase):
             self.assertEqual(
                 json.loads((store / "previous.json").read_text()), previous
             )
+
+    def test_rollback_restores_both_config_and_images(self):
+        current = {
+            "images": {"api_image": "api:v2"},
+            "app_config": {"DEID_LLM_TIMEOUT": "90"},
+        }
+        previous = {
+            "images": {"api_image": "api:v1"},
+            "app_config": {"DEID_LLM_TIMEOUT": "80"},
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            store = Path(temp)
+            delivery.save(store / "current.json", current)
+            delivery.save(store / "previous.json", previous)
+            with (
+                patch.object(delivery, "STORE", store),
+                patch("sys.argv", ["delivery", "rollback"]),
+                patch.object(delivery, "apply") as apply,
+            ):
+                delivery.main()
+            apply.assert_called_once_with(
+                {"api_image": "api:v1", "app_config": {"DEID_LLM_TIMEOUT": "80"}}
+            )
+            self.assertEqual(json.loads((store / "current.json").read_text()), previous)
+            self.assertEqual(json.loads((store / "previous.json").read_text()), current)

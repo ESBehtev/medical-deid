@@ -24,6 +24,12 @@ variable "frontend_image" {
   default = "medical-deid-frontend:k8s"
 }
 
+variable "app_config" {
+  description = "Snapshot of the non-secret application ConfigMap for a delivery."
+  type        = map(string)
+  default     = null
+}
+
 locals {
   documents = [
     for document in split("\n---\n", replace(replace(
@@ -38,7 +44,10 @@ locals {
     if document.kind != "Namespace"
   }
   # Avoid coercing the nested Deployment metadata into a map.
-  config_hash = sha256(jsonencode(local.resources["ConfigMap-medical-deid"].data))
+  app_config = merge(local.resources["ConfigMap-medical-deid"], {
+    data = var.app_config != null ? var.app_config : tomap(local.resources["ConfigMap-medical-deid"].data)
+  })
+  config_hash = sha256(jsonencode(local.app_config.data))
   deployments = {
     for key, d in local.resources : key => merge(d, {
       spec = merge(d.spec, {
@@ -66,7 +75,7 @@ resource "kubernetes_manifest" "namespace" {
 }
 
 resource "kubernetes_manifest" "app" {
-  for_each   = merge(local.resources, local.deployments)
+  for_each   = merge(local.resources, local.deployments, { "ConfigMap-medical-deid" = local.app_config })
   manifest   = each.value
   depends_on = [kubernetes_manifest.namespace]
   field_manager {

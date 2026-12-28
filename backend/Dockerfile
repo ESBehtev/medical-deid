@@ -17,11 +17,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --no-create-home app
 WORKDIR /app
-ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MLFLOW_DISABLE_TELEMETRY=true
 COPY --from=dependencies /app/.venv /app/.venv
 COPY backend/*.py ./backend/
 COPY backend/prompts ./backend/prompts/
 COPY modeling/baseline.py modeling/clinical_rules.py modeling/ner.py modeling/release.py ./modeling/
+RUN mkdir -p /llm/artifacts && chown -R app /llm
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000"]

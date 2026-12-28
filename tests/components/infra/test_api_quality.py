@@ -19,7 +19,12 @@ class LiveReportTests(unittest.TestCase):
             TestClient(app) as client,
         ):
             report = run(client, 0, "tesseract", None)
-        self.assertEqual(report["clinical_txt"]["documents"], 200)
+        clinical = report["clinical_txt"]
+        self.assertEqual(clinical["documents"], 200)
+        self.assertEqual(clinical["gold"], 1260)
+        self.assertEqual(clinical["fully_hidden"], clinical["gold"])
+        self.assertEqual(clinical["extra_hidden_chars"], 0)
+        self.assertEqual(clinical["documents_with_residual_signal"], 0)
         self.assertEqual(report["control-forms-v1"]["gold"], 261)
         self.assertNotIn("example.test", json.dumps(report))
         self.assertNotIn("example.test", "\n".join(logs.output))

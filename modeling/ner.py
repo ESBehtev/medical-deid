@@ -3,7 +3,7 @@
 from modeling.baseline import Entity, detect
 
 
-def load_detector(model):
+def load_detector(model, *, require_release=False, expected_version=None):
     import spacy
 
     from pathlib import Path
@@ -14,6 +14,10 @@ def load_detector(model):
         from modeling.release import verify
 
         release = verify(Path(model))
+        if expected_version and release["version"] != expected_version:
+            raise ValueError("Unexpected release version")
+    elif require_release or expected_version:
+        raise ValueError("Missing release.json")
     nlp = spacy.load(
         model,
         exclude=[

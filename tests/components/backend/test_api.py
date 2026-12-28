@@ -2,6 +2,7 @@ import io
 import unittest
 import zipfile
 from unittest.mock import patch
+from xml.sax.saxutils import escape
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -9,7 +10,125 @@ from PIL import Image
 from backend.app import app
 
 
+def docx(value):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(
+            "[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        )
+        z.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'
+            + escape(value)
+            + "</w:t></w:r></w:p></w:body></w:document>",
+        )
+    return buf.getvalue()
+
+
 class ApiTests(unittest.TestCase):
+    def test_explicit_fields_and_clinical_negatives(self):
+        name = "Учебнов Павел Олегович"
+        cases = [
+            ("name", "Пациент: " + name, name, "PERSON"),
+            ("initials", "Ф.И.О.: Учебнов П. О.", "Учебнов П. О.", "PERSON"),
+            (
+                "lowercase",
+                "ФИО: учебнов павел олегович",
+                "учебнов павел олегович",
+                "PERSON",
+            ),
+            ("newline", "ФИО:\n" + name, name, "PERSON"),
+            (
+                "multi",
+                "Пациент: УЧЕБНОВ ПАВЕЛ ОЛЕГОВИЧ   Дата рождения: 12.01.2012",
+                "УЧЕБНОВ ПАВЕЛ ОЛЕГОВИЧ",
+                "PERSON",
+            ),
+            ("dob", "Дата рождения: 12.01.2012", "12.01.2012", "BIRTH_DATE"),
+            ("dob_alt", "Дата рожд.: 12.01.2012", "12.01.2012", "BIRTH_DATE"),
+            ("dob_short", "ДР: 12.01.2012", "12.01.2012", "BIRTH_DATE"),
+            (
+                "dob_spaces",
+                "Дата рождения:\u00a012.01.2012",
+                "12.01.2012",
+                "BIRTH_DATE",
+            ),
+            (
+                "docx_dob_spaces",
+                "Дата рождения:\u00a012.01.2012",
+                "12.01.2012",
+                "BIRTH_DATE",
+            ),
+            ("oms", "Полис ОМС № 0000 0000 0000 0000", "0000 0000 0000 0000", "OMS"),
+            (
+                "docx_oms_spaces",
+                "Полис ОМС № 0000\u00a00000\u00a00000\u00a00000",
+                "0000\u00a00000\u00a00000\u00a00000",
+                "OMS",
+            ),
+            ("snils", "СНИЛС: 000-000-000 00", "000-000-000 00", "SNILS"),
+            ("snils_spaces", "СНИЛС: 000 000 000 00", "000 000 000 00", "SNILS"),
+            ("passport", "Паспорт: 00 00 000000", "00 00 000000", "PASSPORT"),
+            ("passport_sign", "Паспорт: 00 00 № 000000", "00 00 № 000000", "PASSPORT"),
+            ("phone", "Телефон: +7 (000) 000-00-00", "+7 (000) 000-00-00", "PHONE"),
+            ("phone_no_prefix", "Телефон: 70000000000", "70000000000", "PHONE"),
+            (
+                "email",
+                "E-mail: a.b+demo@example.test",
+                "a.b+demo@example.test",
+                "EMAIL",
+            ),
+            ("email_russian", "Почта: тест@пример.рф", "тест@пример.рф", "EMAIL"),
+            (
+                "email_spaced",
+                "Почта: sample @ example . test",
+                "sample @ example . test",
+                "EMAIL",
+            ),
+            ("date_neg", "Дата исследования: 12.01.2012", None, None),
+            ("number_neg", "Код исследования: 80000000000", None, None),
+            ("another_neg", "Исследование № 0000 0000 0000 0000", None, None),
+            ("units_neg", "Доза 5 мг. Вес 70 кг. Глюкоза 5,6 ммоль/л.", None, None),
+            ("copy_neg", "Рост 170\u00a0см. Глюкоза 5,6 ммоль/л.", None, None),
+        ]
+        with TestClient(app) as client:
+            for key, source, want, kind in cases:
+                with self.subTest(case=key):
+                    file = (
+                        ("form.docx", docx(source))
+                        if key.startswith("docx")
+                        else ("form.txt", source.encode())
+                    )
+                    data = (
+                        client.post("/api/v1/anonymize", files={"file": file})
+                        .raise_for_status()
+                        .json()
+                    )
+                    self.assertEqual(data["extracted_text"], source)
+                    expected = source.replace(want, f"[{kind}]") if want else source
+                    if key == "multi":
+                        expected = expected.replace("12.01.2012", "[BIRTH_DATE]")
+                    self.assertEqual(data["anonymized_text"], expected)
+
+    def test_word_spacing_keeps_offsets_in_both_formats(self):
+        with TestClient(app) as client:
+            for ch in (" ", "\u00a0", "\u202f", "\u2007"):
+                number = ch.join(["0000"] * 4)
+                source = f"Дата{ch}рождения:{ch}12.01.2012 Полис ОМС №{ch}{number}"
+                for file in (("x.txt", source.encode()), ("x.docx", docx(source))):
+                    with self.subTest(space=ord(ch), file=file[0]):
+                        data = (
+                            client.post("/api/v1/anonymize", files={"file": file})
+                            .raise_for_status()
+                            .json()
+                        )
+                        self.assertEqual(data["extracted_text"], source)
+                        self.assertEqual(
+                            [source[e["start"] : e["end"]] for e in data["entities"]],
+                            ["12.01.2012", number],
+                        )
+
     def test_docx_body_table_and_header(self):
         payload = io.BytesIO()
         with zipfile.ZipFile(payload, "w") as archive:

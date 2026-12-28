@@ -40,10 +40,10 @@ def recognize(image, tessdata_dir, deadline, ocr_engine="tesseract"):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise ExtractionError(504, "ocr_timeout")
-    if ocr_engine == "vlm":
+    if ocr_engine in {"vlm", "glm"}:
         from backend.vision import recognize_vision
 
-        return recognize_vision(image, deadline)
+        return recognize_vision(image, deadline, glm=ocr_engine == "glm")
     if ocr_engine == "ppocr":
         from backend.rapid_ocr import recognize_rapid
 
@@ -118,7 +118,10 @@ def extract(payload, kind, tessdata_dir=None, timeout=30, ocr_engine="tesseract"
         if kind == ".txt":
             text = payload.decode("utf-8-sig")
             used_ocr = False
-            if any(not char.isprintable() and char not in "\r\n\t" for char in text):
+            if any(
+                not char.isprintable() and char not in "\r\n\t\u00a0\u202f\u2007"
+                for char in text
+            ):
                 raise ExtractionError(422, "invalid_text")
         elif kind == ".pdf":
             text, used_ocr = extract_pdf(payload, tessdata_dir, deadline, ocr_engine)
@@ -161,6 +164,6 @@ def extract(payload, kind, tessdata_dir=None, timeout=30, ocr_engine="tesseract"
         raise ExtractionError(422, "text_too_long")
     if used_ocr:
         warnings.append("ocr_may_miss_text")
-        if ocr_engine == "vlm":
+        if ocr_engine in {"vlm", "glm"}:
             warnings.append("vlm_verify_transcription")
     return text, warnings

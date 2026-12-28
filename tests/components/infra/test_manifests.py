@@ -1,3 +1,4 @@
+import json
 import re
 import unittest
 from pathlib import Path
@@ -39,6 +40,18 @@ class FirstDeploymentTests(unittest.TestCase):
         container = frontend["spec"]["template"]["spec"]["containers"][0]
         self.assertNotIn("envFrom", container)
         self.assertEqual([item["name"] for item in container["env"]], ["DEID_API_URL"])
+
+    def test_dashboard_and_latency_alerts_agree(self):
+        monitoring = resources("infra/monitoring/app.yaml")
+        rules = yaml.safe_load(monitoring[0]["data"]["rules.yaml"])["groups"][0][
+            "rules"
+        ]
+        dashboard = json.loads((ROOT / "infra/monitoring/dashboard.json").read_text())
+        self.assertEqual(dashboard, json.loads(monitoring[1]["data"]["dashboard.json"]))
+        for mode, limit in (("text", 3), ("tesseract|ppocr", 30), ("vlm|glm", 120)):
+            rule = next(r for r in rules if f'mode=~"{mode}"' in r["expr"])
+            self.assertTrue(rule["expr"].endswith(f"> {limit}"))
+            self.assertIn("by(le,mode)", rule["expr"])
 
 
 class DocumentationTests(unittest.TestCase):

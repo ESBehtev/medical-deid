@@ -18,9 +18,28 @@ def command(args, **kwargs):
     return subprocess.run(args, cwd=ROOT, check=True, **kwargs)
 
 
-def apply(images):
+def variables_for(release):
+    # Older local releases stored just the image tags.
+    values = dict(release["images"])
+    if "app_config" in release:
+        values["app_config"] = release["app_config"]
+    return values
+
+
+def manifest_config():
+    import yaml
+
+    docs = yaml.safe_load_all((ROOT / "infra/k8s/app.yaml").read_text())
+    return next(
+        d["data"]
+        for d in docs
+        if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "medical-deid"
+    )
+
+
+def apply(variables_for_release):
     variables = STORE / "apply.tfvars.json"
-    variables.write_text(json.dumps(images))
+    variables.write_text(json.dumps(variables_for_release))
     command(TF + ["apply", "-auto-approve", f"-var-file={variables}"])
     for service in ("api", "frontend", "prometheus", "grafana", "llmflow"):
         command(KUBE + ["rollout", "status", f"deployment/{service}", "--timeout=180s"])
@@ -79,7 +98,7 @@ def adopt():
             "load",
             "docker-image",
             "--name",
-            "medical-deid",
+            os.getenv("KIND_CLUSTER", "medical-deid"),
             *images.values(),
         ]
     )
@@ -102,8 +121,21 @@ def adopt():
             if "namespace" in meta:
                 identity += f",namespace={meta['namespace']}"
             command(TF + ["import", address, identity])
-    apply(images)
-    return {"images": images, "git_commit": None, "model_release": "adopted"}
+    live_config = json.loads(
+        command(
+            KUBE + ["get", "configmap", "medical-deid", "-o", "json"],
+            capture_output=True,
+            text=True,
+        ).stdout
+    )["data"]
+    adopted = {
+        "images": images,
+        "git_commit": None,
+        "model_release": "adopted",
+        "app_config": live_config,
+    }
+    apply(variables_for(adopted))
+    return adopted
 
 
 def main():
@@ -140,6 +172,8 @@ def main():
             import hashlib
 
             manifest = verify(ROOT / "artifacts/releases" / release)
+            if manifest["version"] != release:
+                raise ValueError("Unexpected release version")
             model_hash = hashlib.sha256(
                 (
                     json.dumps(manifest, sort_keys=True)
@@ -169,7 +203,7 @@ def main():
                         "load",
                         "docker-image",
                         "--name",
-                        "medical-deid",
+                        os.getenv("KIND_CLUSTER", "medical-deid"),
                         *images.values(),
                     ]
                 )
@@ -177,12 +211,17 @@ def main():
                 command(
                     ["sh", "infra/k8s/build.sh"], env={**os.environ, "IMAGE_TAG": tag}
                 )
-            target = {"images": images, "git_commit": commit, "model_release": release}
+            target = {
+                "images": images,
+                "git_commit": commit,
+                "model_release": release,
+                "app_config": manifest_config(),
+            }
         try:
-            apply(target["images"])
+            apply(variables_for(target))
         except BaseException:
             if current:
-                apply(current["images"])
+                apply(variables_for(current))
             raise
         if current and current != target:
             save(previous_path, current)

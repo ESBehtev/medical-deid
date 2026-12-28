@@ -18,7 +18,7 @@ from uuid import uuid4
 from backend.extract import ExtractionError, extract, tesseract_languages
 from modeling.baseline import detect, merge
 from modeling.clinical_rules import detect_clinical
-from modeling.clinical_test import alignment, field_outcome
+from modeling.clinical_test import alignment, field_outcome, residual_counts
 from modeling.meddies import records
 from modeling.ner import load_detector
 from modeling.release import verify
@@ -41,7 +41,8 @@ def redaction_map(text, spans):
 
 def quality(reference, transcript, gold, masked, per_category=None):
     matched = alignment(reference, transcript)
-    counts = Counter(gold=len(gold))
+    counts = residual_counts(reference, transcript, gold, matched, masked)
+    counts["gold"] = len(gold)
     sensitive = {index for span in gold for index in range(span.start, span.end)}
     for span in gold:
         outcome = field_outcome(reference, span, matched, masked)

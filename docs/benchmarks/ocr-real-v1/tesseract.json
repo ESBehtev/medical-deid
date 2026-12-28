@@ -1,0 +1,301 @@
+{
+  "engine": "tesseract",
+  "sample": "e36bbb1c744efbfcb1146416d1fb726582f796a1a06bc4fd19d7c12f7e725d86",
+  "platform": "macOS-26.3.1-arm64-arm-64bit",
+  "settings": {
+    "version": "tesseract 5.5.3",
+    "languages": "rus+eng",
+    "weights": {
+      "rus": "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225",
+      "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
+    }
+  },
+  "rows": [
+    {
+      "group": "printed",
+      "id": "0012",
+      "ms": 1396,
+      "error": null,
+      "characters": 1208,
+      "edits": 207,
+      "words": 175,
+      "word_edits": 37,
+      "length": 1107
+    },
+    {
+      "group": "printed",
+      "id": "0019",
+      "ms": 736,
+      "error": null,
+      "characters": 1320,
+      "edits": 11,
+      "words": 159,
+      "word_edits": 11,
+      "length": 1317
+    },
+    {
+      "group": "printed",
+      "id": "0010",
+      "ms": 1465,
+      "error": null,
+      "characters": 1616,
+      "edits": 28,
+      "words": 216,
+      "word_edits": 25,
+      "length": 1604
+    },
+    {
+      "group": "printed",
+      "id": "0022",
+      "ms": 1794,
+      "error": null,
+      "characters": 1807,
+      "edits": 192,
+      "words": 228,
+      "word_edits": 49,
+      "length": 1831
+    },
+    {
+      "group": "printed",
+      "id": "0007",
+      "ms": 1276,
+      "error": null,
+      "characters": 2093,
+      "edits": 99,
+      "words": 302,
+      "word_edits": 57,
+      "length": 2094
+    },
+    {
+      "group": "printed",
+      "id": "0016",
+      "ms": 1780,
+      "error": null,
+      "characters": 2246,
+      "edits": 2,
+      "words": 283,
+      "word_edits": 1,
+      "length": 2246
+    },
+    {
+      "group": "printed",
+      "id": "0021",
+      "ms": 1374,
+      "error": null,
+      "characters": 2294,
+      "edits": 41,
+      "words": 315,
+      "word_edits": 17,
+      "length": 2302
+    },
+    {
+      "group": "printed",
+      "id": "0006",
+      "ms": 2409,
+      "error": null,
+      "characters": 2686,
+      "edits": 170,
+      "words": 399,
+      "word_edits": 69,
+      "length": 2827
+    },
+    {
+      "group": "printed",
+      "id": "0028",
+      "ms": 1700,
+      "error": null,
+      "characters": 3240,
+      "edits": 62,
+      "words": 411,
+      "word_edits": 27,
+      "length": 3234
+    },
+    {
+      "group": "printed",
+      "id": "0004",
+      "ms": 2181,
+      "error": null,
+      "characters": 3444,
+      "edits": 0,
+      "words": 448,
+      "word_edits": 0,
+      "length": 3444
+    },
+    {
+      "group": "printed",
+      "id": "0003",
+      "ms": 2538,
+      "error": null,
+      "characters": 4617,
+      "edits": 728,
+      "words": 592,
+      "word_edits": 107,
+      "length": 4616
+    },
+    {
+      "group": "printed",
+      "id": "0008",
+      "ms": 2560,
+      "error": null,
+      "characters": 4894,
+      "edits": 50,
+      "words": 604,
+      "word_edits": 28,
+      "length": 4890
+    },
+    {
+      "group": "scan",
+      "id": "w2_reuse1_scan_p1",
+      "ms": 601,
+      "error": null,
+      "characters": 947,
+      "edits": 940,
+      "words": 137,
+      "word_edits": 137,
+      "length": 19
+    },
+    {
+      "group": "scan",
+      "id": "w35_reuse9_scan_p4",
+      "ms": 2085,
+      "error": null,
+      "characters": 661,
+      "edits": 524,
+      "words": 100,
+      "word_edits": 107,
+      "length": 507
+    },
+    {
+      "group": "scan",
+      "id": "w29_reuse1_scan_p2",
+      "ms": 2335,
+      "error": null,
+      "characters": 881,
+      "edits": 686,
+      "words": 127,
+      "word_edits": 170,
+      "length": 819
+    },
+    {
+      "group": "scan",
+      "id": "w24_reuse10_scan_p3",
+      "ms": 234,
+      "error": null,
+      "characters": 48,
+      "edits": 37,
+      "words": 9,
+      "word_edits": 10,
+      "length": 48
+    },
+    {
+      "group": "light",
+      "id": "w0_original0_light_p4",
+      "ms": 5617,
+      "error": null,
+      "characters": 703,
+      "edits": 617,
+      "words": 105,
+      "word_edits": 103,
+      "length": 299
+    },
+    {
+      "group": "light",
+      "id": "w16_reuse7_light_p1",
+      "ms": 1038,
+      "error": null,
+      "characters": 2420,
+      "edits": 2338,
+      "words": 349,
+      "word_edits": 347,
+      "length": 191
+    },
+    {
+      "group": "light",
+      "id": "w33_reuse11_light_p2",
+      "ms": 5799,
+      "error": null,
+      "characters": 1050,
+      "edits": 871,
+      "words": 157,
+      "word_edits": 156,
+      "length": 685
+    },
+    {
+      "group": "light",
+      "id": "w31_reuse5_light_p1",
+      "ms": 2907,
+      "error": null,
+      "characters": 2550,
+      "edits": 2093,
+      "words": 355,
+      "word_edits": 351,
+      "length": 1441
+    },
+    {
+      "group": "dark",
+      "id": "w14_reuse11_dark_p3",
+      "ms": 392,
+      "error": "empty",
+      "characters": 739,
+      "edits": 739,
+      "words": 94,
+      "word_edits": 94,
+      "length": 0
+    },
+    {
+      "group": "dark",
+      "id": "w36_reuse10_dark_p6",
+      "ms": 778,
+      "error": null,
+      "characters": 131,
+      "edits": 111,
+      "words": 16,
+      "word_edits": 26,
+      "length": 92
+    },
+    {
+      "group": "dark",
+      "id": "w20_reuse12_dark_p4",
+      "ms": 1105,
+      "error": null,
+      "characters": 593,
+      "edits": 479,
+      "words": 81,
+      "word_edits": 94,
+      "length": 493
+    },
+    {
+      "group": "dark",
+      "id": "w7_reuse3_dark_p2",
+      "ms": 6357,
+      "error": null,
+      "characters": 1021,
+      "edits": 858,
+      "words": 150,
+      "word_edits": 177,
+      "length": 802
+    }
+  ],
+  "summary": {
+    "printed": {
+      "pages": 12,
+      "errors": {},
+      "cer": 0.05053233751787701,
+      "wer": 0.10358180058083252,
+      "mean_capped_cer": 0.051638044086798965,
+      "median_ms": 1740.0,
+      "over_reference_length_in_edits": 0
+    },
+    "handwritten": {
+      "pages": 12,
+      "errors": {
+        "empty": 1
+      },
+      "cer": 0.8764475476839237,
+      "wer": 1.0547619047619048,
+      "mean_capped_cer": 0.8603641192850682,
+      "median_ms": 1595.0,
+      "over_reference_length_in_edits": 0
+    }
+  }
+}

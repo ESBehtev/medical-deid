@@ -17,11 +17,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from backend.vision import glm_available, glm_enabled
 from backend.metrics import CHARACTERS, ENTITIES, OCR, Metrics
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.correlation import Correlation
-from backend.inference import model_name, vision_enabled
+from backend.inference import model_available, model_name, vision_enabled
 from backend.review import LLM_MAX_CHARS, ReviewInput, feedback, review
 from backend.extract import ExtractionError, extract, tesseract_languages
 from modeling.baseline import detect, redact
@@ -127,10 +128,16 @@ async def lifespan(app):
     app.state.ocr_ready = has_russian_ocr(app.state.tessdata)
     app.state.detector, app.state.version = detect, "B0"
     app.state.detector_lock = Lock()
+    expected = os.getenv("DEID_RELEASE")
+    required = os.getenv("DEID_REQUIRE_RELEASE") == "1" or bool(expected)
+    if required and not path:
+        raise ValueError("Missing DEID_MODEL for required release")
     if path:
         from modeling.ner import load_detector
 
-        app.state.detector, meta = load_detector(path)
+        app.state.detector, meta = load_detector(
+            path, require_release=required, expected_version=expected
+        )
         app.state.version = f"{Path(path).name}:{meta['version']}"
     yield
 
@@ -168,7 +175,7 @@ def health():
 
 
 @app.get("/readyz")
-def ready(response: Response):
+def ready(response: Response, probe_inference: bool = False):
     if not app.state.ocr_ready:
         response.status_code = 503
     return {
@@ -179,8 +186,19 @@ def ready(response: Response):
         "ppocr_configured": Path(os.getenv("DEID_PPOCR_MODEL", "")).is_file()
         and find_spec("rapidocr") is not None
         and find_spec("onnxruntime") is not None,
+        **(
+            {"inference_available": model_available()}
+            if probe_inference and os.getenv("DEID_LLM_URL")
+            else {}
+        ),
         "llm_configured": bool(os.getenv("DEID_LLM_URL")),
         "llm_max_chars": LLM_MAX_CHARS,
+        "glm_configured": glm_enabled(),
+        **(
+            {"glm_available": glm_available()}
+            if probe_inference and glm_enabled()
+            else {}
+        ),
         "vlm_configured": vision_enabled(),
         "inference_model": model_name() if os.getenv("DEID_LLM_URL") else None,
     }
@@ -197,8 +215,9 @@ def anonymize(
     kind = Path(file.filename or "").suffix.lower()
     if kind not in FORMATS:
         return failure(request, 415, "unsupported_format")
-    if ocr_engine not in {"tesseract", "ppocr", "vlm"}:
+    if ocr_engine not in {"tesseract", "ppocr", "vlm", "glm"}:
         return failure(request, 422, "invalid_ocr_engine")
+    request.state.mode = "text" if kind in {".txt", ".docx"} else ocr_engine
     payload = file.file.read(MAX_FILE + 1)
     if len(payload) > MAX_FILE:
         return failure(request, 413, "upload_too_large")
@@ -207,7 +226,7 @@ def anonymize(
             payload,
             kind,
             app.state.tessdata,
-            timeout=120 if ocr_engine == "vlm" else 30,
+            timeout=120 if ocr_engine in {"vlm", "glm"} else 30,
             ocr_engine=ocr_engine,
         )
         with app.state.detector_lock:
@@ -216,6 +235,7 @@ def anonymize(
         return failure(request, exc.status, exc.code)
     warnings = ["manual_review_required", *extraction_warnings]
     used_ocr = "ocr_may_miss_text" in extraction_warnings
+    request.state.mode = ocr_engine if used_ocr else "text"
     CHARACTERS.observe(len(text))
     for entity in entities:
         ENTITIES.labels(entity.type).inc()

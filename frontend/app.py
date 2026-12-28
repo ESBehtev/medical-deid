@@ -31,6 +31,8 @@ ERRORS = {
     "text_too_long": "После извлечения получилось больше 20 000 символов.",
     "image_too_large": "Изображение больше 20 мегапикселей.",
     "vlm_unavailable": "Не удалось получить полный ответ vLLM. Проверь сервер модели или выбери Tesseract.",
+    "vlm_truncated": "Ответ VLM оборвался из-за ограничения длины. Попробуй PP-OCR для рукописи или Tesseract для печатного текста. Сверь результат с оригиналом.",
+    "glm_unavailable": "GLM-OCR недоступна. Проверь запуск через make up.",
     "vlm_busy": "Модель занята. Повтори попытку после завершения предыдущего запроса.",
     "ocr_unavailable": "На сервере недоступен OCR.",
     "ocr_timeout": "Распознавание заняло слишком много времени.",
@@ -38,6 +40,8 @@ ERRORS = {
 
 
 def pasted_upload(payload):
+    if payload.get("error"):
+        raise ValueError("Invalid paste")
     kind, content = payload["type"], payload["content"]
     if kind == "text/plain":
         name, raw = "clipboard.txt", content.encode()
@@ -65,7 +69,9 @@ def request_anonymization(upload, ocr_engine="tesseract"):
             files={"file": upload},
             params={"ocr_engine": ocr_engine},
             trust_env=False,
-            timeout=httpx.Timeout(135 if ocr_engine == "vlm" else 45, connect=3),
+            timeout=httpx.Timeout(
+                135 if ocr_engine in {"vlm", "glm"} else 45, connect=3
+            ),
         )
     except httpx.RequestError:
         LOGGER.info(
@@ -107,7 +113,12 @@ def request_anonymization(upload, ocr_engine="tesseract"):
 def capabilities(url):
     """Cache only public server configuration, never the document."""
     try:
-        response = httpx.get(f"{url}/readyz", timeout=2, trust_env=False)
+        response = httpx.get(
+            f"{url}/readyz",
+            params={"probe_inference": True},
+            timeout=2,
+            trust_env=False,
+        )
         if response.status_code in {200, 503}:
             data = response.json()
             if isinstance(data, dict):
@@ -139,23 +150,31 @@ def main():
         st.rerun()
 
     features = capabilities(API_URL)
-    llm = features.get("llm_configured", False)
+    available = features.get("inference_available", True)
+    llm = features.get("llm_configured", False) and available
+    if features.get("llm_configured") and not available:
+        st.caption(
+            "Локальная модель vLLM недоступна. Можно обработать документ без неё."
+        )
     limit = features.get("llm_max_chars", 4000)
     engines = ["tesseract"]
     if features.get("ppocr_configured"):
         engines.append("ppocr")
-    if features.get("vlm_configured"):
+    if features.get("vlm_configured") and available:
         engines.append("vlm")
+    if features.get("glm_available"):
+        engines.append("glm")
     ocr_engine = st.selectbox(
         "Распознавание сканов",
         engines,
         format_func=lambda value: {
             "tesseract": "Tesseract",
+            "glm": "VLM · GLM-OCR",
             "vlm": "VLM · " + (features.get("inference_model") or "vLLM"),
             "ppocr": "PP-OCRv6 — кириллица",
         }[value],
     )
-    if ocr_engine == "vlm":
+    if ocr_engine in {"vlm", "glm"}:
         st.caption(
             "Локальная VLM читает сканы и страницы PDF. Модель может изменить цифры или дописать текст. Используй вымышленные документы."
         )
@@ -265,6 +284,9 @@ def main():
                         updated = request_anonymization(
                             ("normalized.txt", normalized.encode())
                         )
+                        updated["warnings"] = list(
+                            dict.fromkeys(data["warnings"] + updated["warnings"])
+                        )
                         st.session_state.ocr_original = source
                         st.session_state.result = updated
                         st.session_state.edited = updated["anonymized_text"]
@@ -291,6 +313,13 @@ def main():
             f"Найдено фрагментов: {len(data['entities'])} · "
             f"Модель: {data['model_version']} · Запрос: {data['request_id']}"
         )
+        if "ocr_original" in st.session_state:
+            with st.expander("Сверить текст до нормализации"):
+                st.text_area(
+                    "Исходный OCR до нормализации",
+                    st.session_state.ocr_original,
+                    disabled=True,
+                )
         original, edited = st.columns(2)
         with original:
             st.text_area(

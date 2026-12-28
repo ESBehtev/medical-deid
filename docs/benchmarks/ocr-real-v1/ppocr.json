@@ -1,0 +1,296 @@
+{
+  "engine": "ppocr",
+  "sample": "e36bbb1c744efbfcb1146416d1fb726582f796a1a06bc4fd19d7c12f7e725d86",
+  "platform": "macOS-26.3.1-arm64-arm-64bit",
+  "settings": {
+    "rapidocr": "3.10.0",
+    "onnxruntime": "1.32.0",
+    "model_sha256": "d804d23767efd82e188f591d77589d213d102a759785436c89ae6afb88721d05"
+  },
+  "rows": [
+    {
+      "group": "printed",
+      "id": "0012",
+      "ms": 2356,
+      "error": null,
+      "characters": 1208,
+      "edits": 88,
+      "words": 175,
+      "word_edits": 16,
+      "length": 1208
+    },
+    {
+      "group": "printed",
+      "id": "0019",
+      "ms": 1333,
+      "error": null,
+      "characters": 1320,
+      "edits": 256,
+      "words": 159,
+      "word_edits": 34,
+      "length": 1086
+    },
+    {
+      "group": "printed",
+      "id": "0010",
+      "ms": 2495,
+      "error": null,
+      "characters": 1616,
+      "edits": 123,
+      "words": 216,
+      "word_edits": 27,
+      "length": 1501
+    },
+    {
+      "group": "printed",
+      "id": "0022",
+      "ms": 2183,
+      "error": null,
+      "characters": 1807,
+      "edits": 532,
+      "words": 228,
+      "word_edits": 73,
+      "length": 1609
+    },
+    {
+      "group": "printed",
+      "id": "0007",
+      "ms": 1625,
+      "error": null,
+      "characters": 2093,
+      "edits": 338,
+      "words": 302,
+      "word_edits": 81,
+      "length": 1803
+    },
+    {
+      "group": "printed",
+      "id": "0016",
+      "ms": 2080,
+      "error": null,
+      "characters": 2246,
+      "edits": 343,
+      "words": 283,
+      "word_edits": 41,
+      "length": 1903
+    },
+    {
+      "group": "printed",
+      "id": "0021",
+      "ms": 1850,
+      "error": null,
+      "characters": 2294,
+      "edits": 470,
+      "words": 315,
+      "word_edits": 64,
+      "length": 1868
+    },
+    {
+      "group": "printed",
+      "id": "0006",
+      "ms": 2395,
+      "error": null,
+      "characters": 2686,
+      "edits": 79,
+      "words": 399,
+      "word_edits": 33,
+      "length": 2623
+    },
+    {
+      "group": "printed",
+      "id": "0028",
+      "ms": 1634,
+      "error": null,
+      "characters": 3240,
+      "edits": 567,
+      "words": 411,
+      "word_edits": 75,
+      "length": 2689
+    },
+    {
+      "group": "printed",
+      "id": "0004",
+      "ms": 1993,
+      "error": null,
+      "characters": 3444,
+      "edits": 731,
+      "words": 448,
+      "word_edits": 95,
+      "length": 2713
+    },
+    {
+      "group": "printed",
+      "id": "0003",
+      "ms": 2368,
+      "error": null,
+      "characters": 4617,
+      "edits": 975,
+      "words": 592,
+      "word_edits": 138,
+      "length": 3660
+    },
+    {
+      "group": "printed",
+      "id": "0008",
+      "ms": 2242,
+      "error": null,
+      "characters": 4894,
+      "edits": 952,
+      "words": 604,
+      "word_edits": 124,
+      "length": 3980
+    },
+    {
+      "group": "scan",
+      "id": "w2_reuse1_scan_p1",
+      "ms": 1435,
+      "error": null,
+      "characters": 947,
+      "edits": 434,
+      "words": 137,
+      "word_edits": 115,
+      "length": 620
+    },
+    {
+      "group": "scan",
+      "id": "w35_reuse9_scan_p4",
+      "ms": 1550,
+      "error": null,
+      "characters": 661,
+      "edits": 332,
+      "words": 100,
+      "word_edits": 86,
+      "length": 458
+    },
+    {
+      "group": "scan",
+      "id": "w29_reuse1_scan_p2",
+      "ms": 1140,
+      "error": null,
+      "characters": 881,
+      "edits": 341,
+      "words": 127,
+      "word_edits": 113,
+      "length": 670
+    },
+    {
+      "group": "scan",
+      "id": "w24_reuse10_scan_p3",
+      "ms": 903,
+      "error": null,
+      "characters": 48,
+      "edits": 8,
+      "words": 9,
+      "word_edits": 4,
+      "length": 50
+    },
+    {
+      "group": "light",
+      "id": "w0_original0_light_p4",
+      "ms": 2700,
+      "error": null,
+      "characters": 703,
+      "edits": 293,
+      "words": 105,
+      "word_edits": 94,
+      "length": 687
+    },
+    {
+      "group": "light",
+      "id": "w16_reuse7_light_p1",
+      "ms": 1742,
+      "error": null,
+      "characters": 2420,
+      "edits": 1191,
+      "words": 349,
+      "word_edits": 304,
+      "length": 1788
+    },
+    {
+      "group": "light",
+      "id": "w33_reuse11_light_p2",
+      "ms": 2543,
+      "error": null,
+      "characters": 1050,
+      "edits": 432,
+      "words": 157,
+      "word_edits": 127,
+      "length": 744
+    },
+    {
+      "group": "light",
+      "id": "w31_reuse5_light_p1",
+      "ms": 1350,
+      "error": null,
+      "characters": 2550,
+      "edits": 1396,
+      "words": 355,
+      "word_edits": 326,
+      "length": 1494
+    },
+    {
+      "group": "dark",
+      "id": "w14_reuse11_dark_p3",
+      "ms": 1281,
+      "error": null,
+      "characters": 739,
+      "edits": 341,
+      "words": 94,
+      "word_edits": 82,
+      "length": 580
+    },
+    {
+      "group": "dark",
+      "id": "w36_reuse10_dark_p6",
+      "ms": 1484,
+      "error": null,
+      "characters": 131,
+      "edits": 25,
+      "words": 16,
+      "word_edits": 14,
+      "length": 125
+    },
+    {
+      "group": "dark",
+      "id": "w20_reuse12_dark_p4",
+      "ms": 1074,
+      "error": null,
+      "characters": 593,
+      "edits": 149,
+      "words": 81,
+      "word_edits": 66,
+      "length": 553
+    },
+    {
+      "group": "dark",
+      "id": "w7_reuse3_dark_p2",
+      "ms": 2504,
+      "error": null,
+      "characters": 1021,
+      "edits": 271,
+      "words": 150,
+      "word_edits": 112,
+      "length": 909
+    }
+  ],
+  "summary": {
+    "printed": {
+      "pages": 12,
+      "errors": {},
+      "cer": 0.1733354520896234,
+      "wer": 0.19385285575992256,
+      "mean_capped_cer": 0.16489712008208157,
+      "median_ms": 2131.5,
+      "over_reference_length_in_edits": 0
+    },
+    "handwritten": {
+      "pages": 12,
+      "errors": {},
+      "cer": 0.44388623978201636,
+      "wer": 0.8589285714285714,
+      "mean_capped_cer": 0.3792553201235284,
+      "median_ms": 1459.5,
+      "over_reference_length_in_edits": 0
+    }
+  }
+}
