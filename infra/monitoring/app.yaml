@@ -42,7 +42,7 @@ data:
       - alert: DeidSlowVLM
         annotations:
           summary: p95 для {{ $labels.mode }} выше 120 с
-        expr: histogram_quantile(0.95,sum by(le,mode)(rate(deid_http_duration_seconds_bucket{route="/api/v1/anonymize",mode=~"vlm|glm"}[5m]))) > 120
+        expr: histogram_quantile(0.95,sum by(le,mode)(rate(deid_http_duration_seconds_bucket{route="/api/v1/anonymize",mode=~"vlm"}[5m]))) > 120
         for: 2m
         labels:
           severity: warning
@@ -135,11 +135,15 @@ spec:
           mountPath: /etc/prometheus
           readOnly: true
         readinessProbe:
+          timeoutSeconds: 8
+          failureThreshold: 6
           httpGet:
             path: /-/ready
             port: 9090
-          periodSeconds: 5
+          periodSeconds: 10
         livenessProbe:
+          timeoutSeconds: 8
+          failureThreshold: 9
           httpGet:
             path: /-/ready
             port: 9090
@@ -228,11 +232,15 @@ spec:
           subPath: dashboard.json
           readOnly: true
         readinessProbe:
+          timeoutSeconds: 8
+          failureThreshold: 6
           httpGet:
             path: /api/health
             port: 3000
-          periodSeconds: 5
+          periodSeconds: 10
         livenessProbe:
+          timeoutSeconds: 8
+          failureThreshold: 9
           httpGet:
             path: /api/health
             port: 3000
@@ -319,6 +327,8 @@ spec:
         - name: llm
           mountPath: /llm
         readinessProbe:
+          timeoutSeconds: 8
+          failureThreshold: 6
           httpGet:
             path: /health
             port: 5000
@@ -326,7 +336,7 @@ spec:
             - name: Host
               value: llmflow:5000
           initialDelaySeconds: 10
-          periodSeconds: 5
+          periodSeconds: 10
         env:
         - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION
           value: 'false'

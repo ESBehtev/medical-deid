@@ -12,6 +12,7 @@ WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=dependencies /app/.venv /app/.venv
 COPY frontend/app.py frontend/clipboard.js ./frontend/
+COPY frontend/samples ./frontend/samples
 USER app
 EXPOSE 8501
 CMD ["streamlit", "run", "frontend/app.py", "--server.address", "0.0.0.0", "--server.port", "8501", "--server.headless", "true", "--browser.gatherUsageStats", "false"]

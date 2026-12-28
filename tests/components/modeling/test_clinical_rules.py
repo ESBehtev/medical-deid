@@ -6,6 +6,19 @@ from modeling.clinical_test import fixture
 
 
 class ClinicalRulesTests(unittest.TestCase):
+    def test_unlabelled_initials_in_ocr_prose(self):
+        for gap in ("", " ", "\n", "\r\n", "\u00a0"):
+            text = f"Творчество М.Ю.{gap}Лермонтова. В. А.\nСаушкин пишет."
+            self.assertEqual(
+                redact(text, detect_clinical(text, lambda _: [])),
+                "Творчество [PERSON]. [PERSON] пишет.",
+            )
+        text = "Ф.И.О.: Тестов А. М.\nКонтроль через 5 дней. 5 мг. В/в."
+        self.assertEqual(
+            redact(text, detect_clinical(text, detect)),
+            "Ф.И.О.: [PERSON]\nКонтроль через 5 дней. 5 мг. В/в.",
+        )
+
     def test_oms_handles_ocr_label_without_changing_numbers_in_other_fields(self):
         number = "0000 0000 0000 0042"
         for label in ("OMC Ne ", "OMC № ", "ОMС: ", "Полис OМС No. "):

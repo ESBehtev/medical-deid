@@ -5,9 +5,11 @@ PVC llm-traces создаётся вместе с API. MLflow, Prometheus и Gra
 ```mermaid
 flowchart TB
     dev["Разработчик"] --> build["Docker build и kind load"]
-    build --> tf["Terraform · образы и манифесты"]
+    build -->|"make up"| apply["kubectl apply · Kustomize"]
+    apply --> cluster
+    build -->|"отдельная доставка"| tf["Terraform · образы и манифесты"]
     tf <--> store["История версий для отката"]
-    user2(["Пользователь"]) -->|"port-forward 8502"| svcfe
+    user2(["Пользователь"]) -->|"port-forward 8501"| svcfe
     subgraph cluster["kind · namespace medical-deid"]
         svcfe["Service frontend"] --> fepod["Streamlit"]
         fepod -->|"HTTP"| svcapi["Service api · 8000"]

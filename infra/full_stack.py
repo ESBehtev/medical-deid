@@ -1,4 +1,4 @@
-"""Start Compose and its two local Metal workers on Apple Silicon."""
+"""Launch medical-deid in a dedicated local kind cluster. Qwen stays on the host."""
 
 import argparse
 import fcntl
@@ -17,30 +17,40 @@ from urllib.request import build_opener, ProxyHandler
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "artifacts/stack"
 PY = ROOT / "artifacts/tooling/vllm-metal/bin/python"
-BASE = [
-    "docker",
-    "compose",
-    "-f",
-    "compose.yaml",
-    "-f",
-    "compose.ocr.yaml",
-    "-f",
-    "compose.llm.yaml",
-    "-f",
-    "compose.full.yaml",
-]
+CLUSTER = "medical-deid"
+CONFIG = ROOT / "artifacts/tooling/kubeconfig"
+KIND = (
+    str(ROOT / "artifacts/tooling/kind")
+    if (ROOT / "artifacts/tooling/kind").exists()
+    else "kind"
+)
+KUBE = ["kubectl", "--kubeconfig", str(CONFIG), "--context", "kind-" + CLUSTER]
+NS = [*KUBE, "-n", CLUSTER]
+PORTS = {
+    "frontend": (8501, 8501, "/_stcore/health"),
+    "llmflow": (5002, 5000, "/health"),
+    "prometheus": (9090, 9090, "/-/ready"),
+    "grafana": (3000, 3000, "/api/health"),
+}
 WORKERS = {
     "qwen": (
         "http://127.0.0.1:18088/v1/models",
         ["sh", "infra/serve_vllm_metal.sh"],
         "Qwen3.5-4B-MLX-4bit",
     ),
-    "glm": (
-        "http://127.0.0.1:18089/health",
-        [str(PY), "-m", "infra.glm_server"],
-        "infra.glm_server",
-    ),
 }
+for service, (local, remote, path) in PORTS.items():
+    WORKERS[service] = (
+        f"http://127.0.0.1:{local}{path}",
+        [
+            *NS,
+            "port-forward",
+            f"service/{service}",
+            f"{local}:{remote}",
+            "--address=127.0.0.1",
+        ],
+        f"port-forward service/{service} {local}:{remote}",
+    )
 HTTP = build_opener(ProxyHandler({}))
 
 
@@ -58,8 +68,6 @@ def ready(url):
                     item["id"] == "qwen3.5-4b-mlx-4bit"
                     for item in json.load(response)["data"]
                 )
-            if url == WORKERS["glm"][0]:
-                return response.read(16) == b"glm-ocr"
             return response.status == 200
     except (OSError, ValueError, KeyError, TypeError, HTTPException):
         return False
@@ -118,10 +126,6 @@ def start_worker(name, started):
 
 
 def prepare():
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
-        raise RuntimeError(
-            "Full Metal mode requires Apple Silicon. Use docker compose up --build -d for CPU."
-        )
     release = os.environ.get("DEID_RELEASE") or "h1-20261206"
     if not release or "/" in release or release in (".", ".."):
         raise ValueError("Invalid DEID_RELEASE")
@@ -147,10 +151,10 @@ def prepare():
         DO_NOT_TRACK="1",
         MLFLOW_DISABLE_TELEMETRY="true",
     )
-    if not PY.with_name("vllm").is_file():
-        run("sh", "infra/setup_vllm_metal.sh")
-    run("sh", "infra/download_vlm.sh")
-    run("sh", "infra/download_glm_ocr.sh")
+    if metal():
+        if not PY.with_name("vllm").is_file():
+            run("sh", "infra/setup_vllm_metal.sh")
+        run("sh", "infra/download_vlm.sh")
     pp = ROOT / "artifacts/ocr/ppocrv6-tiny-cyrillic.onnx"
     if not pp.exists():
         pp.parent.mkdir(exist_ok=True, parents=True)
@@ -173,79 +177,161 @@ def prepare():
         raise RuntimeError("Unexpected PP-OCR weights")
     if candidate != pp:
         candidate.replace(pp)
-    run(str(PY), "-m", "infra.full_stack", "config")
 
 
-def config():
-    import yaml
+def metal():
+    return platform.system() == "Darwin" and platform.machine() == "arm64"
 
-    for doc in yaml.safe_load_all(Path("infra/monitoring/app.yaml").read_text()):
-        if doc["kind"] == "ConfigMap":
-            folder = STATE / doc["metadata"]["name"]
-            folder.mkdir(exist_ok=True)
-            for name, data in doc["data"].items():
-                (folder / name).write_text(data)
+
+def output(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def cluster_exists():
+    return CLUSTER in output(KIND, "get", "clusters").splitlines()
+
+
+def ensure_cluster():
+    if not cluster_exists():
+        run(
+            KIND,
+            "create",
+            "cluster",
+            "--name",
+            CLUSTER,
+            "--config",
+            "infra/k8s/kind.yaml",
+            "--kubeconfig",
+            str(CONFIG),
+            "--wait",
+            "300s",
+        )
+    else:
+        run(
+            KIND, "export", "kubeconfig", "--name", CLUSTER, "--kubeconfig", str(CONFIG)
+        )
+    run(*KUBE, "wait", "--for=condition=Ready", "node", "--all", "--timeout=180s")
+
+
+def deploy():
+    import hashlib
+
+    os.environ.update(
+        PYTHON=sys.executable, KIND_CLUSTER=CLUSTER, KIND=KIND, IMAGE_TAG="k8s"
+    )
+    run("sh", "infra/k8s/build.sh")
+    monitors = ["prom/prometheus:v3.5.0", "grafana/grafana:12.1.0"]
+    for image in monitors:
+        if subprocess.run(
+            ["docker", "image", "inspect", image],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode:
+            run("docker", "pull", image)
+    run(KIND, "load", "docker-image", "--name", CLUSTER, *monitors)
+    for service in PORTS:
+        stop_worker(service)
+    manifests = ["infra/k8s/app.yaml", "infra/monitoring/app.yaml"]
+    images = output(
+        "docker",
+        "image",
+        "inspect",
+        "--format",
+        "{{.Id}}",
+        "medical-deid-api:k8s",
+        "medical-deid-frontend:k8s",
+    )
+    revision = hashlib.sha256(
+        images.encode() + b"".join(Path(m).read_bytes() for m in manifests)
+    ).hexdigest()
+    # Set the revision before creation to avoid launching duplicate API/MLflow pods.
+    target = STATE / "manifests"
+    target.mkdir(exist_ok=True)
+    for name, manifest in zip(("app.yaml", "monitoring.yaml"), manifests):
+        shutil.copyfile(manifest, target / name)
+    (target / "kustomization.yaml").write_text(
+        json.dumps(
+            {
+                "apiVersion": "kustomize.config.k8s.io/v1beta1",
+                "kind": "Kustomization",
+                "resources": ["app.yaml", "monitoring.yaml"],
+                "commonAnnotations": {"medical-deid/revision": revision},
+            }
+        )
+    )
+    run(*KUBE, "apply", "-k", str(target))
+    for name in ["api", *PORTS]:
+        run(*NS, "rollout", "status", "deployment/" + name, "--timeout=480s")
 
 
 def main():
     os.chdir(ROOT)
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("up", "down", "config"))
+    parser.add_argument("action", choices=("up", "down", "status", "logs"))
     action = parser.parse_args().action
     STATE.mkdir(parents=True, exist_ok=True)
-    if action == "config":
-        config()
+    if action == "status":
+        run(*NS, "get", "pods,svc,pvc")
+        print("Qwen:", ready(WORKERS["qwen"][0]))
+        return
+    if action == "logs":
+        run(*NS, "logs", "-l", "app", "--prefix", "--tail=40")
         return
     with (STATE / "lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if action == "down":
             for name in WORKERS:
                 stop_worker(name)
-            run(*BASE, "down")
+            if cluster_exists() and output(
+                *KUBE, "get", "ns", CLUSTER, "--ignore-not-found", "-o", "name"
+            ):
+                run(*NS, "scale", "deployment", "api", *PORTS, "--replicas=0")
             return
         run("docker", "info", "--format", "Docker {{.ServerVersion}}")
+        for tool in (KIND, "kubectl"):
+            if not shutil.which(tool):
+                raise RuntimeError(f"Install {tool} first (README)")
         prepare()
-        compose = BASE + ["-f", "compose.release.yaml"]
-        run(*compose, "build", "api", "frontend")
+        ensure_cluster()
+        deploy()
         started = []
         try:
-            for name in WORKERS:
-                start_worker(name, started)
-            run(*compose, "up", "--no-build", "-d", "--wait", "--wait-timeout", "480")
-            for url in [
-                "http://127.0.0.1:5002/health",
-                "http://127.0.0.1:9090/-/ready",
-                "http://127.0.0.1:3000/api/health",
-            ]:
-                for _ in range(300):
-                    if ready(url):
-                        break
-                    time.sleep(1)
-                else:
-                    raise RuntimeError("Unavailable " + url)
-            run(*compose, "exec", "-T", "frontend", "python", "-c", CHECK)
+            if metal():
+                start_worker("qwen", started)
+            for service in PORTS:
+                if ready(WORKERS[service][0]):
+                    raise RuntimeError("Port already occupied: " + WORKERS[service][0])
+                start_worker(service, started)
+            run(
+                *NS,
+                "exec",
+                "deployment/frontend",
+                "--",
+                "python",
+                "-c",
+                CHECK,
+                "metal" if metal() else "cpu",
+            )
         except BaseException:
             for name in started:
                 stop_worker(name)
             raise
-        print(
-            "Medical De-ID:",
-            subprocess.check_output(
-                [*compose, "port", "frontend", "8501"], text=True
-            ).strip(),
-        )
+        print("Medical De-ID: http://127.0.0.1:8501")
 
 
 CHECK = """
-import httpx
-with httpx.Client(base_url='http://api:8000',trust_env=False,timeout=15) as c:
+import httpx,sys
+with httpx.Client(base_url='http://api:8000',trust_env=False,timeout=30) as c:
     d=c.get('/readyz?probe_inference=true').raise_for_status().json()
     print(d)
-    if not all(d.get(k) for k in ['ocr','ppocr_configured','vlm_configured','inference_available','glm_available']) or not d['model'].startswith('release:'):
+    if not d['ocr'] or not d['ppocr_configured'] or not d['model'].startswith('release:'):
         raise RuntimeError('Incomplete stack')
+    if sys.argv[1]=='metal' and not d.get('inference_available'):
+        raise RuntimeError('Qwen unavailable from API pod')
     r=c.post('/api/v1/anonymize',files={'file':('check.txt','Пациент: Учебнов Павел'.encode())}).raise_for_status()
     assert '[PERSON]' in r.json()['anonymized_text']
 """
+
 
 if __name__ == "__main__":
     try:

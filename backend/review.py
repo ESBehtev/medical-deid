@@ -7,7 +7,7 @@ import os
 import re
 import time
 from pathlib import Path
-from backend.inference import LOCK, chat, model_name
+from backend.inference import LOCK, TruncatedResponse, chat, model_name
 
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
@@ -60,6 +60,10 @@ def register_prompts():
             raise ValueError("prompt_version_conflict")
 
 
+class NormalizationRejected(ValueError):
+    """Do not propagate model output or document contents into MLflow."""
+
+
 @contextmanager
 def safe_span():
     import mlflow
@@ -67,6 +71,12 @@ def safe_span():
     with mlflow.start_span(name="review", span_type="LLM") as span:
         try:
             yield span
+        except NormalizationRejected:
+            raise
+        except TimeoutError:
+            raise ValueError("review_timeout") from None
+        except TruncatedResponse:
+            raise ValueError("review_truncated") from None
         except Exception:
             raise ValueError("review_failed") from None
 
@@ -74,6 +84,39 @@ def safe_span():
 class Normalized(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=5000)
+
+
+class Choices(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    accept: list[int] = Field(max_length=64)
+
+
+def options(text):
+    """Only offer line wraps, extra spaces and mixed-script words outside markers."""
+    pattern = r"\[[^\]]*\]|(?<=[а-яё])(?: *\r?\n *| {2,})(?=[а-яё])|\b[а-яёА-ЯЁABCEHKMOPTXaceopxy]{3,}\b"
+    edits = []
+    for m in re.finditer(pattern, text):
+        word = m.group()
+        if word.startswith("["):
+            continue
+        replacement = " " if word.isspace() else word.translate(LOOKALIKES)
+        if replacement == word or (
+            not word.isspace() and not re.search("[а-яёА-ЯЁ]", word)
+        ):
+            continue
+        edits.append((m.start(), m.end(), replacement))
+        if len(edits) == 64:
+            break
+    return edits
+
+
+def apply_choices(text, edits, ids):
+    for index in sorted(set(ids), reverse=True):
+        if not 1 <= index <= len(edits):
+            continue
+        start, end, replacement = edits[index - 1]
+        text = text[:start] + replacement + text[end:]
+    return text
 
 
 def review(text, request_id, task="review"):
@@ -87,7 +130,7 @@ def review(text, request_id, task="review"):
         "normalize-v1" if task == "normalize" else "review-v3",
     )
     allowed = (
-        {"normalize-v1"}
+        {"normalize-v1", "normalize-v2"}
         if task == "normalize"
         else {"review-v1", "review-v2", "review-v3"}
     )
@@ -97,8 +140,23 @@ def review(text, request_id, task="review"):
     prompt_text = prompt.read_text()
     prompt_sha256 = hashlib.sha256(prompt_text.encode()).hexdigest()
     schema = Normalized if task == "normalize" else Findings
+    document = {"document": text}
+    edits = []
+    if prompt_version == "normalize-v2":
+        schema = Choices
+        edits = options(text)
+        document = {
+            "options": [
+                {
+                    "id": i,
+                    "before": text[max(0, a - 18) : b + 18],
+                    "after": text[max(0, a - 18) : a] + value + text[b : b + 18],
+                }
+                for i, (a, b, value) in enumerate(edits, 1)
+            ]
+        }
     response_schema = schema.model_json_schema()
-    if task == "normalize":
+    if schema is Normalized:
         response_schema["properties"]["text"].pop("maxLength", None)
     if not LOCK.acquire(blocking=False):
         raise ValueError("review_busy")
@@ -157,9 +215,7 @@ def review(text, request_id, task="review"):
                         {"role": "system", "content": prompt_text},
                         {
                             "role": "user",
-                            "content": json.dumps(
-                                {"document": text}, ensure_ascii=False
-                            ),
+                            "content": json.dumps(document, ensure_ascii=False),
                         },
                     ],
                     schema=response_schema,
@@ -167,17 +223,19 @@ def review(text, request_id, task="review"):
                     timeout=float(os.getenv("DEID_LLM_TIMEOUT", "90")),
                 )
                 parsed = schema.model_validate_json(content)
+                if schema is Choices:
+                    parsed = Normalized(text=apply_choices(text, edits, parsed.accept))
                 if task == "normalize":
                     if re.findall(r"\d+", text) != re.findall(r"\d+", parsed.text):
-                        raise ValueError("normalization_changed_numbers")
+                        raise NormalizationRejected("normalization_changed_numbers")
                     if re.findall(r"\[[^\]]+\]", text) != re.findall(
                         r"\[[^\]]+\]", parsed.text
                     ):
-                        raise ValueError("normalization_changed_markers")
+                        raise NormalizationRejected("normalization_changed_markers")
                     if not 0.75 <= len(parsed.text) / len(text) <= 1.25:
-                        raise ValueError("normalization_changed_length")
+                        raise NormalizationRejected("normalization_changed_length")
                     if normalization_key(text) != normalization_key(parsed.text):
-                        raise ValueError("normalization_changed_content")
+                        raise NormalizationRejected("normalization_changed_content")
                 findings = []
                 for item in parsed.findings if task == "review" else []:
                     if re.fullmatch(
@@ -235,6 +293,12 @@ def review(text, request_id, task="review"):
             if task == "normalize":
                 result["normalized_text"] = parsed.text
             return result
+    except NormalizationRejected:
+        raise
+    except ValueError as exc:
+        if str(exc) in {"review_timeout", "review_truncated"}:
+            raise
+        raise ValueError("review_failed") from None
     except Exception:
         # Never pass runtime responses or document-containing exceptions to logs.
         raise ValueError("review_failed") from None

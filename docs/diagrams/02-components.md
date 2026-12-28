@@ -11,7 +11,7 @@ flowchart TB
     extract --> txt["TXT · UTF-8"]
     extract --> docx["DOCX · абзацы и таблицы"]
     extract --> pdf{"PDF · страница только с текстом?"}
-    extract -->|"PNG или JPEG"| ocr["Tesseract, PP-OCR, Qwen или GLM-OCR"]
+    extract -->|"PNG или JPEG"| ocr["Tesseract, PP-OCR и Qwen"]
     pdf -->|"Нет · рендер 200 dpi"| ocr
     pdf -->|Да| layer["Текстовый слой"]
     txt --> detector["B0 или H1"]

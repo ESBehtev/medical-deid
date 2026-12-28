@@ -115,6 +115,6 @@ vllm-setup:
 vllm-serve:
 	sh infra/serve_vllm_metal.sh
 
-.PHONY: up down
-up down:
+.PHONY: up down status logs
+up down status logs:
 	python3 -u infra/full_stack.py $@

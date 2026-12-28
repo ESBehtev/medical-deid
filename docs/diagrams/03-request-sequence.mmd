@@ -7,7 +7,7 @@ sequenceDiagram
     U->>FE: Выбрать файл и движок
     FE->>API: POST /api/v1/anonymize с ID запроса
     API->>EX: Проверить и извлечь документ
-    alt Выбрана Qwen или GLM-OCR
+    alt Выбрана Qwen
         EX->>L: Изображение страницы и инструкция
         L-->>EX: Распознанный текст
     else Скан с другим движком

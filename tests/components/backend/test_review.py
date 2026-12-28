@@ -60,6 +60,21 @@ class ReviewTests(unittest.TestCase):
         ):
             return review(source, "a" * 32, task)
 
+    def test_normalize_v2_selects_only_existing_edits(self):
+        with patch.dict(os.environ, {"DEID_NORMALIZE_PROMPT": "normalize-v2"}):
+            source = "Oсмотр  пациента\nпродолжается. Доза 10 мг. [PERSON]"
+            result = self.call(
+                source, {"accept": [3, 1, 2, 2, 0, 500]}, task="normalize"
+            )
+            self.assertEqual(
+                result["normalized_text"],
+                "Осмотр пациента продолжается. Доза 10 мг. [PERSON]",
+            )
+            self.assertEqual(
+                self.call(source, {"accept": []}, task="normalize")["normalized_text"],
+                source,
+            )
+
     def test_exact_quote_and_telemetry(self):
         result = self.call(
             "Получатель Иванов Иван Иванович.",

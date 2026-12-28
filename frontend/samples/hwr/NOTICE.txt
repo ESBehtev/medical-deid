@@ -1,0 +1,11 @@
+HWR200: New open access dataset of handwritten texts images in Russian (2023)
+Ivan Potyashin, Mariam Kaprielova, Yury Chekhovich, Alexandr Kildyakov,
+Temirlan Seil, Evgeny Finogeev and Andrey Grabovoy.
+https://huggingface.co/datasets/AntiplagiatCompany/HWR200
+Apache License 2.0 (see LICENSE-APACHE.txt)
+
+Selection from Omar-2002, ru_benchmark_data, handwritten_real_data/images
+https://huggingface.co/datasets/Omar-2002/ru_benchmark_data/tree/6cc8ed1c3345db0874e27944c8d3d034fd342bd0/handwritten_real_data/images
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Original filenames retained. JPEG metadata removed, entropy coding optimized.
+The w33_reuse11_light_p2 UI copy was reduced to 3/8 resolution and re-encoded.

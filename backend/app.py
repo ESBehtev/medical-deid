@@ -17,13 +17,18 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-from backend.vision import glm_available, glm_enabled
 from backend.metrics import CHARACTERS, ENTITIES, OCR, Metrics
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.correlation import Correlation
 from backend.inference import model_available, model_name, vision_enabled
-from backend.review import LLM_MAX_CHARS, ReviewInput, feedback, review
+from backend.review import (
+    LLM_MAX_CHARS,
+    NormalizationRejected,
+    ReviewInput,
+    feedback,
+    review,
+)
 from backend.extract import ExtractionError, extract, tesseract_languages
 from modeling.baseline import detect, redact
 from modeling.clinical_rules import detect_clinical
@@ -193,12 +198,6 @@ def ready(response: Response, probe_inference: bool = False):
         ),
         "llm_configured": bool(os.getenv("DEID_LLM_URL")),
         "llm_max_chars": LLM_MAX_CHARS,
-        "glm_configured": glm_enabled(),
-        **(
-            {"glm_available": glm_available()}
-            if probe_inference and glm_enabled()
-            else {}
-        ),
         "vlm_configured": vision_enabled(),
         "inference_model": model_name() if os.getenv("DEID_LLM_URL") else None,
     }
@@ -215,7 +214,7 @@ def anonymize(
     kind = Path(file.filename or "").suffix.lower()
     if kind not in FORMATS:
         return failure(request, 415, "unsupported_format")
-    if ocr_engine not in {"tesseract", "ppocr", "vlm", "glm"}:
+    if ocr_engine not in {"tesseract", "ppocr", "vlm"}:
         return failure(request, 422, "invalid_ocr_engine")
     request.state.mode = "text" if kind in {".txt", ".docx"} else ocr_engine
     payload = file.file.read(MAX_FILE + 1)
@@ -226,7 +225,7 @@ def anonymize(
             payload,
             kind,
             app.state.tessdata,
-            timeout=120 if ocr_engine in {"vlm", "glm"} else 30,
+            timeout=120 if ocr_engine == "vlm" else 30,
             ocr_engine=ocr_engine,
         )
         with app.state.detector_lock:
@@ -303,5 +302,18 @@ def review_feedback(body: FeedbackInput, request: Request):
 def normalize_result(body: ReviewInput, request: Request):
     try:
         return review(body.text, request.state.request_id, task="normalize")
-    except ValueError:
-        return failure(request, 503, "normalization_failed")
+    except NormalizationRejected:
+        return failure(request, 422, "normalization_rejected")
+    except ValueError as exc:
+        code = str(exc)
+        status = {
+            "review_busy": 429,
+            "review_timeout": 504,
+            "review_truncated": 422,
+            "review_unavailable": 503,
+        }
+        return failure(
+            request,
+            status.get(code, 503),
+            code if code in status else "normalization_failed",
+        )
