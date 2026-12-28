@@ -18,4 +18,4 @@ COPY ppocr.onnx /models/ppocr.onnx
 DOCKER
 docker build --build-arg DEID_RELEASE="$release" -t medical-deid-api:"$tag" "$bundle"
 docker build -f frontend/Dockerfile -t medical-deid-frontend:"$tag" .
-./artifacts/tooling/kind load docker-image --name "${KIND_CLUSTER:-medical-deid}" medical-deid-api:"$tag" medical-deid-frontend:"$tag"
+"${KIND:-./artifacts/tooling/kind}" load docker-image --name "${KIND_CLUSTER:-medical-deid}" medical-deid-api:"$tag" medical-deid-frontend:"$tag"

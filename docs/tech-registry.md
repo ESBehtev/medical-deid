@@ -1,6 +1,6 @@
 # Реестр технологий
 
-Для базовой демонстрации достаточно Docker Compose. Интерфейс работает в Streamlit, запрос обрабатывает FastAPI, сканы читает Tesseract, а персональные данные находят правила B0 с контекстом. На Apple Silicon команда `make up` добавляет H1, PP-OCR, Qwen и GLM-OCR, поднимает MLflow, Prometheus и Grafana. Для запуска kind используется отдельный сценарий. [Запуск проекта](../README.md) · [Схемы](diagrams/README.md) · [Эксперименты](ML_Design_Doc.md#ocr-regression)
+Для базовой демонстрации достаточно Docker Compose. Интерфейс работает в Streamlit, запрос обрабатывает FastAPI, сканы читает Tesseract, а персональные данные находят правила B0 с контекстом. На Apple Silicon команда `make up` добавляет H1, PP-OCR, Qwen, поднимает MLflow, Prometheus и Grafana. Сервисы разворачиваются в kind. [Запуск проекта](../README.md) · [Схемы](diagrams/README.md) · [Эксперименты](ML_Design_Doc.md#ocr-regression)
 
 Версии библиотек приложения указаны по [uv.lock](../uv.lock). Для локального сервера есть отдельный [список зависимостей macOS](../infra/vllm-metal-requirements.txt). Состав окружений задаёт [pyproject.toml](../pyproject.toml). Версии внешних программ относятся к проверенной конфигурации.
 
@@ -26,7 +26,6 @@
 | Tesseract 5.3.0 в Docker и 5.5.3 на Mac | [extract.py](../backend/extract.py) | Основной движок. Режим PSM 3, языки `rus+eng` в Compose и Kubernetes. Английский помогает распознавать адреса почты |
 | RapidOCR 3.10.0 и ONNX Runtime 1.32.0 | [rapid_ocr.py](../backend/rapid_ocr.py) | Альтернативный движок для сравнения на дефектах печати. Отдельный процесс обрабатывает страницу на CPU |
 | PP-OCRv6 Tiny, кириллические веса `97605e1` | [настройка](../compose.ocr.yaml), [версия весов](../versions/ppocr-cyrillic.dvc) | Распознавание строк после выделения областей текста. [Описание моделей и ограничения](ocr-models.md) |
-| MLX-VLM и GLM-OCR-4bit | [Сервер OCR](../infra/glm_server.py), [общий запуск](../infra/full_stack.py) | Четвёртый вариант чтения сканов на Mac. Сервер получает только изображения и не участвует в текстовом review |
 | vLLM Metal и Qwen3.5-4B MLX 4-bit | [compose.llm.yaml](../compose.llm.yaml), [prompts](../backend/prompts), [review.py](../backend/review.py) | [VLM](../backend/vision.py) расшифровывает изображение. Текстовые запросы предлагают исправления и находят остаточные идентификаторы. [Сервер](../infra/serve_vllm_metal.sh) работает на Mac вне Docker |
 
 ## Данные, обучение и эксперименты

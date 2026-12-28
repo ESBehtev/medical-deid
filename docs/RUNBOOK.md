@@ -4,17 +4,9 @@
 
 ## Полный стенд на Apple Silicon
 
-Выполните `make up` из корня проекта и дождитесь строки `Medical De-ID` с адресом интерфейса. Требования и порты перечислены в [README](../README.md#полный-запуск-на-mac-с-apple-silicon). На время загрузки H1 интерфейс ожидает готовности API. Инициализация MLflow может продолжаться ещё несколько минут.
+Из корня проекта запустите `make up`. [Требования и порты](../README.md#полный-запуск-на-mac-с-apple-silicon). Команда применяет манифесты через kubectl в отдельном контексте kind-medical-deid. Для проверки выполните `make status` и `make logs`. У Qwen отдельный журнал `artifacts/stack/qwen.log`. После замены пода повторите `make up` для восстановления port-forward. Команда `make down` сохраняет кластер и PVC. Удаление namespace удаляет данные томов.
 
-Если запуск прервётся, проверьте состояние и последние сообщения контейнеров.
-
-```bash
-docker compose -f compose.yaml -f compose.full.yaml ps -a
-docker compose -f compose.yaml -f compose.full.yaml logs --tail=40 api llmflow
-tail -n 20 artifacts/stack/qwen.log artifacts/stack/glm.log
-```
-
-Команда `make down` остановит сервисы и освободит память, занятую моделями этого стенда. Для повторного запуска используйте `make up`. Веса и тома сохранятся. Если модель запущена вручную, её процесс нужно контролировать отдельно.
+Ручной запуск и доставка Terraform ниже представляют отдельные сценарии. Не применяйте одновременно изменения Terraform и `make up` к одному namespace.
 
 ## Замеры API в Docker
 
@@ -503,7 +495,7 @@ DEID_LLM_URL=http://127.0.0.1:18088/v1 make llm-evaluate LLM_REPORT=artifacts/ll
 Отчёт команды выше находится в `artifacts/llm/vllm-evaluation.json`. Параметр `LLM_REPORT` позволяет сохранить предыдущий результат.
 
 Версии промптов выбираются через `DEID_REVIEW_PROMPT` (`review-v1`, `review-v2` или
-`review-v3`) и `DEID_NORMALIZE_PROMPT` (`normalize-v1`).
+`review-v3`) и `DEID_NORMALIZE_PROMPT` (`normalize-v1` для прежних экспериментов, `normalize-v2` в Kubernetes).
 В каждом ответе, MLflow run и trace фиксируются имя версии и SHA-256 текста.
 Старые файлы сохраняются. Новые изменения промпта оформляются новой версией.
 

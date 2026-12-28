@@ -33,6 +33,12 @@ NAME_FIELDS = (
     ),
 )
 
+# OCR may wrap an initial or the surname onto the next line.
+NAME_GAP = r"[ \t]*(?:\r?\n[ \t]*)?"
+INITIALS_FIRST = re.compile(
+    rf"(?<![\w.])([А-ЯЁ]\.{NAME_GAP}[А-ЯЁ]\.){NAME_GAP}{NAME}(?![\w-])"
+)
+
 FIELDS = {
     "SNILS": r"снилс\b[ \t:№]*(\d{11}|\d{3}(?:[ \t-]\d{3}){2}[ \t-]\d{2})",
     "BIRTH_DATE": (
@@ -98,6 +104,14 @@ def detect_clinical(text, detector):
         for pattern in NAME_FIELDS
         for match in pattern.finditer(text)
     )
+    # In "ФИО: Тестов А. М. Контроль..." the initials already belong
+    # to the preceding surname. Do not mask the next sentence as well.
+    name_starts = {
+        s.end: s.start for s in sorted(entities, reverse=True) if s.type == "PERSON"
+    }
+    for match in INITIALS_FIRST.finditer(text):
+        if name_starts.get(match.end(1), match.start()) >= match.start():
+            entities.add(Entity(*match.span(), "PERSON"))
     if re.search(r"(?im)^РЕЗУЛЬТАТ ЛАБОРАТОРИИ[ \t]*$", text):
         entities.update(
             Entity(*match.span(1), "PASSPORT")

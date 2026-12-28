@@ -18,7 +18,7 @@ data:
   DEID_VLM_ENABLED: "1"
   DEID_LLM_MODEL: qwen3.5-4b-mlx-4bit
   DEID_REVIEW_PROMPT: review-v3
-  DEID_NORMALIZE_PROMPT: normalize-v1
+  DEID_NORMALIZE_PROMPT: normalize-v2
   DEID_LLM_TIMEOUT: '90'
   MLFLOW_TRACKING_URI: sqlite:////llm/tracking.db
   DEID_LLM_ARTIFACTS: /llm/artifacts
@@ -73,20 +73,25 @@ spec:
             cpu: '2'
             memory: 1536Mi
         readinessProbe:
+          timeoutSeconds: 8
+          failureThreshold: 6
           httpGet:
             path: /readyz
             port: 8000
-          periodSeconds: 5
+          periodSeconds: 10
         livenessProbe:
+          timeoutSeconds: 8
+          failureThreshold: 9
           httpGet:
             path: /healthz
             port: 8000
           periodSeconds: 10
         startupProbe:
+          timeoutSeconds: 8
           httpGet:
             path: /readyz
             port: 8000
-          periodSeconds: 5
+          periodSeconds: 10
           failureThreshold: 30
         securityContext:
           runAsNonRoot: true
@@ -155,20 +160,25 @@ spec:
             cpu: '2'
             memory: 512Mi
         readinessProbe:
+          timeoutSeconds: 8
+          failureThreshold: 6
           httpGet:
             path: /_stcore/health
             port: 8501
-          periodSeconds: 5
+          periodSeconds: 10
         livenessProbe:
+          timeoutSeconds: 8
+          failureThreshold: 9
           httpGet:
             path: /_stcore/health
             port: 8501
           periodSeconds: 10
         startupProbe:
+          timeoutSeconds: 8
           httpGet:
             path: /_stcore/health
             port: 8501
-          periodSeconds: 5
+          periodSeconds: 10
           failureThreshold: 30
         securityContext:
           runAsNonRoot: true

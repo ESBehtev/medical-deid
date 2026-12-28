@@ -1,6 +1,8 @@
 import difflib
 import base64
 import hashlib
+import random
+import re
 import json
 import logging
 import time
@@ -32,7 +34,6 @@ ERRORS = {
     "image_too_large": "Изображение больше 20 мегапикселей.",
     "vlm_unavailable": "Не удалось получить полный ответ vLLM. Проверь сервер модели или выбери Tesseract.",
     "vlm_truncated": "Ответ VLM оборвался из-за ограничения длины. Попробуй PP-OCR для рукописи или Tesseract для печатного текста. Сверь результат с оригиналом.",
-    "glm_unavailable": "GLM-OCR недоступна. Проверь запуск через make up.",
     "vlm_busy": "Модель занята. Повтори попытку после завершения предыдущего запроса.",
     "ocr_unavailable": "На сервере недоступен OCR.",
     "ocr_timeout": "Распознавание заняло слишком много времени.",
@@ -69,9 +70,7 @@ def request_anonymization(upload, ocr_engine="tesseract"):
             files={"file": upload},
             params={"ocr_engine": ocr_engine},
             trust_env=False,
-            timeout=httpx.Timeout(
-                135 if ocr_engine in {"vlm", "glm"} else 45, connect=3
-            ),
+            timeout=httpx.Timeout(135 if ocr_engine == "vlm" else 45, connect=3),
         )
     except httpx.RequestError:
         LOGGER.info(
@@ -139,6 +138,48 @@ def reset_result():
         st.session_state.pop(key, None)
 
 
+SAMPLE_LEVELS = {
+    "Лёгкий": ("easy", "Чёткая выписка с подписями полей"),
+    "Средний": ("medium", "Наклон и размытие, ФИО с инициалами"),
+    "Сложный": ("hard", "Наклон и размытие, данные внутри предложений"),
+}
+
+
+def sample_upload():
+    dataset = st.radio(
+        "Набор", ["Реальные рукописи", "Учебные медбланки"], horizontal=True
+    )
+    root = Path(__file__).with_name("samples")
+    real = dataset == "Реальные рукописи"
+    if real:
+        samples = sorted((root / "hwr").glob("*.jpg"))
+    else:
+        level = st.radio("Сложность", list(SAMPLE_LEVELS), horizontal=True)
+        folder, clinical = SAMPLE_LEVELS[level]
+        samples = sorted((root / folder).glob("clinical-*"))
+    if not samples:
+        st.warning(
+            "Нет примеров для этого уровня. Выбери другой уровень или загрузи файл."
+        )
+        return None
+    current = st.session_state.get("sample_path")
+    if st.button("Случайное изображение", icon="🎲") or current not in samples:
+        current = random.choice([p for p in samples if p != current] or samples)
+        st.session_state.sample_path = current
+    if real:
+        st.caption(
+            f"Рукопись · {current.stem} · [HWR200](https://huggingface.co/datasets/AntiplagiatCompany/HWR200)"
+        )
+        st.caption(
+            "Это сочинения. Для рукописей попробуй Qwen, для проверки маскирования выбери учебные медбланки."
+        )
+    else:
+        st.caption(f"{clinical} · {current.stem} · вымышленные данные")
+    data = current.read_bytes()
+    st.image(data, width=660)
+    return current.name, data
+
+
 def main():
     st.set_page_config(page_title="Обезличивание меддокументов", layout="wide")
     st.title("Обезличивание меддокументов")
@@ -162,24 +203,26 @@ def main():
         engines.append("ppocr")
     if features.get("vlm_configured") and available:
         engines.append("vlm")
-    if features.get("glm_available"):
-        engines.append("glm")
     ocr_engine = st.selectbox(
         "Распознавание сканов",
         engines,
         format_func=lambda value: {
             "tesseract": "Tesseract",
-            "glm": "VLM · GLM-OCR",
             "vlm": "VLM · " + (features.get("inference_model") or "vLLM"),
             "ppocr": "PP-OCRv6 — кириллица",
         }[value],
     )
-    if ocr_engine in {"vlm", "glm"}:
+    if ocr_engine == "vlm":
         st.caption(
             "Локальная VLM читает сканы и страницы PDF. Модель может изменить цифры или дописать текст. Используй вымышленные документы."
         )
-    mode = st.radio("Источник", ["Файл", "Буфер обмена"], horizontal=True)
     nonce = st.session_state.get("nonce", 0)
+    mode = st.radio(
+        "Источник",
+        ["Файл", "Буфер обмена", "Тестовые сканы"],
+        horizontal=True,
+        key=f"source_{nonce}",
+    )
     upload = None
     if mode == "Файл":
         document = st.file_uploader(
@@ -190,6 +233,8 @@ def main():
         )
         if document is not None:
             upload = document.name, document.getvalue()
+    elif mode == "Тестовые сканы":
+        upload = sample_upload()
     else:
         clipboard = st.components.v2.component(
             "medical_deid_clipboard",
@@ -254,17 +299,50 @@ def main():
                             headers={"X-Request-ID": uuid4().hex},
                             timeout=110,
                         )
-                        response.raise_for_status()
-                        st.session_state.normalization = (
-                            source,
-                            response.json()["normalized_text"],
-                        )
-                except (httpx.HTTPError, ValueError):
-                    st.error(
-                        "Нормализация недоступна или проверка сохранности данных не пройдена."
-                    )
+                        payload = response.json()
+                        code = payload.get("code")
+                        if code in {"normalization_rejected", "review_truncated"}:
+                            # Only reflow wrapped prose, never use rejected model text.
+                            normalized = re.sub(
+                                r"(?<=[а-яё]) *\r?\n *(?=[а-яё])", " ", source
+                            )
+                            if normalized == source:
+                                st.warning(
+                                    "Ответ Qwen изменил содержание или оборвался. Исходный текст сохранён."
+                                )
+                            else:
+                                st.session_state.normalization = (
+                                    source,
+                                    normalized,
+                                    True,
+                                )
+                        elif not response.is_success:
+                            st.error(
+                                {
+                                    "review_busy": "Qwen занята. Повтори после завершения текущего запроса.",
+                                    "review_timeout": "Qwen не успела ответить. Попробуй более короткий текст.",
+                                    "review_unavailable": "Проверь, что сервер Qwen запущен.",
+                                }.get(
+                                    code,
+                                    "Ошибка сервиса нормализации. Исходный текст сохранён.",
+                                )
+                            )
+                        elif payload["normalized_text"] == source:
+                            st.info("Qwen не предложила изменений.")
+                        else:
+                            st.session_state.normalization = (
+                                source,
+                                payload["normalized_text"],
+                                False,
+                            )
+                except (httpx.HTTPError, ValueError, KeyError):
+                    st.error("Нет корректного ответа API. Исходный текст сохранён.")
             if proposed := st.session_state.get("normalization"):
-                source, normalized = proposed
+                source, normalized, local = proposed
+                if local:
+                    st.warning(
+                        "Ответ Qwen отклонён из-за изменения содержания или обрыва. Ниже только локальное объединение переносов между словами. Проверь перед применением."
+                    )
                 st.text_area("Исходный OCR", source, disabled=True)
                 st.text_area("Предложенная нормализация", normalized, disabled=True)
                 st.code(
@@ -301,7 +379,7 @@ def main():
         )
         if "vlm_verify_transcription" in data["warnings"]:
             st.warning(
-                "Текст получен от VLM. Сверь со сканом ФИО, номера, дозы и даты перед выгрузкой."
+                "VLM распознала текст. Данные в нём ищут правила и выбранный детектор. Сверь со сканом ФИО, номера, дозы и даты."
             )
         elif "ocr_may_miss_text" in data["warnings"]:
             st.info("Использован OCR. Сверь распознанный текст со сканом.")
@@ -311,7 +389,7 @@ def main():
             )
         st.caption(
             f"Найдено фрагментов: {len(data['entities'])} · "
-            f"Модель: {data['model_version']} · Запрос: {data['request_id']}"
+            f"Детектор: {data['model_version']} · Запрос: {data['request_id']}"
         )
         if "ocr_original" in st.session_state:
             with st.expander("Сверить текст до нормализации"):

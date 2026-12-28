@@ -48,7 +48,7 @@ class FirstDeploymentTests(unittest.TestCase):
         ]
         dashboard = json.loads((ROOT / "infra/monitoring/dashboard.json").read_text())
         self.assertEqual(dashboard, json.loads(monitoring[1]["data"]["dashboard.json"]))
-        for mode, limit in (("text", 3), ("tesseract|ppocr", 30), ("vlm|glm", 120)):
+        for mode, limit in (("text", 3), ("tesseract|ppocr", 30), ("vlm", 120)):
             rule = next(r for r in rules if f'mode=~"{mode}"' in r["expr"])
             self.assertTrue(rule["expr"].endswith(f"> {limit}"))
             self.assertIn("by(le,mode)", rule["expr"])

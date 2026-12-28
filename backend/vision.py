@@ -2,9 +2,8 @@
 
 import base64
 import io
-import os
 import time
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPException
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -15,45 +14,9 @@ from backend.inference import LOCK, TruncatedResponse, chat, vision_enabled
 PROMPT = Path(__file__).with_name("prompts") / "transcribe-v1.txt"
 
 
-def glm_enabled():
-    return os.getenv("DEID_GLM_ENABLED") == "1"
-
-
-def glm_request(payload=None, timeout=0.6):
-    host = os.getenv("DEID_GLM_HOST", "127.0.0.1")
-    if host not in {"127.0.0.1", "host.docker.internal"}:
-        raise ValueError("Invalid GLM host")
-    conn = HTTPConnection(host, 18089, timeout=timeout)
-    try:
-        if payload is None:
-            conn.request("GET", "/health")
-        else:
-            conn.request(
-                "POST", "/ocr", body=payload, headers={"Content-Type": "image/png"}
-            )
-        response = conn.getresponse()
-        if response.status == 422:
-            raise TruncatedResponse
-        if response.status != 200:
-            raise ValueError
-        raw = response.read(128001)
-        if len(raw) > 128000:
-            raise ValueError
-        return raw.decode().strip()
-    finally:
-        conn.close()
-
-
-def glm_available():
-    try:
-        return glm_enabled() and glm_request() == "glm-ocr"
-    except (HTTPException, OSError, ValueError, TruncatedResponse):
-        return False
-
-
-def recognize_vision(image, deadline, *, glm=False):
-    if not (glm_enabled() if glm else vision_enabled()):
-        raise ExtractionError(503, "glm_unavailable" if glm else "vlm_unavailable")
+def recognize_vision(image, deadline):
+    if not vision_enabled():
+        raise ExtractionError(503, "vlm_unavailable")
     if not LOCK.acquire(blocking=False):
         raise ExtractionError(503, "vlm_busy")
     try:
@@ -62,16 +25,6 @@ def recognize_vision(image, deadline, *, glm=False):
         rgb.info.clear()
         buf = io.BytesIO()
         rgb.save(buf, format="PNG")
-        if glm:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError
-            text = glm_request(buf.getvalue(), remaining)
-            if time.monotonic() > deadline:
-                raise TimeoutError
-            if not text:
-                raise ExtractionError(422, "empty_document")
-            return text
         encoded = base64.b64encode(buf.getvalue()).decode("ascii")
         messages = [
             {"role": "system", "content": PROMPT.read_text(encoding="utf-8")},
@@ -100,8 +53,6 @@ def recognize_vision(image, deadline, *, glm=False):
     except TimeoutError:
         raise ExtractionError(504, "ocr_timeout") from None
     except (HTTPException, OSError, ValueError):
-        raise ExtractionError(
-            503, "glm_unavailable" if glm else "vlm_unavailable"
-        ) from None
+        raise ExtractionError(503, "vlm_unavailable") from None
     finally:
         LOCK.release()

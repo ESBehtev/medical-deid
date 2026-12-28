@@ -62,43 +62,6 @@ class VllmTests(unittest.TestCase):
                 client.get("/readyz?probe_inference=true").json()["inference_available"]
             )
 
-    def test_glm_is_independent_from_qwen_and_keeps_warnings(self):
-        with (
-            patch.dict(os.environ, {"DEID_GLM_ENABLED": "1", "DEID_LLM_URL": ""}),
-            patch(
-                "backend.vision.glm_request",
-                side_effect=["glm-ocr", "Пациент: Учебнов Павел"],
-            ) as glm,
-            patch("backend.vision.chat") as qwen,
-            TestClient(app) as client,
-        ):
-            self.assertTrue(
-                client.get("/readyz?probe_inference=true").json()["glm_available"]
-            )
-            result = (
-                client.post(
-                    "/api/v1/anonymize?ocr_engine=glm",
-                    files={"file": ("page.png", scan())},
-                )
-                .raise_for_status()
-                .json()
-            )
-            self.assertEqual(result["anonymized_text"], "Пациент: [PERSON]")
-            self.assertIn("vlm_verify_transcription", result["warnings"])
-            self.assertTrue(glm.call_args.args[0].startswith(b"\x89PNG"))
-            qwen.assert_not_called()
-
-    def test_glm_rejects_non_local_target(self):
-        from backend.vision import glm_request
-
-        with (
-            patch.dict(os.environ, {"DEID_GLM_HOST": "example.org"}),
-            patch("backend.vision.HTTPConnection") as factory,
-        ):
-            with self.assertRaises(ValueError):
-                glm_request()
-            factory.assert_not_called()
-
     def test_text_schema_and_usage(self):
         with patch("backend.inference.HTTPConnection") as factory:
             response = factory.return_value.getresponse.return_value

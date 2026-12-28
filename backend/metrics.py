@@ -56,6 +56,6 @@ class Metrics:
         finally:
             REQUESTS.labels(route, str(status)).inc()
             mode = scope.get("state", {}).get("mode")
-            if mode not in {"text", "tesseract", "ppocr", "vlm", "glm"}:
+            if mode not in {"text", "tesseract", "ppocr", "vlm"}:
                 mode = "other"
             LATENCY.labels(route, mode).observe(time.monotonic() - started)
