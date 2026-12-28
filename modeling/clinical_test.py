@@ -229,12 +229,49 @@ def field_outcome(source, span, matched, masked):
     return "detector_miss"
 
 
+def residual_counts(source, transcript, entities, matched, masked):
+    """Check all visible text, including duplicate values outside the alignment."""
+    visible = "".join(
+        "\0" if i in masked else c.casefold()
+        for i, c in enumerate(transcript)
+        if i in masked or not c.isspace()
+    )
+    values = {"".join(source[s.start : s.end].split()).casefold() for s in entities}
+    copies = sum(visible.count(value) for value in values if value)
+    fragments = 0
+    for span in entities:
+        run = 0
+        previous = -1
+        for i in range(span.start, span.end):
+            if not source[i].isalnum():
+                continue
+            j = matched.get(i)
+            if j is None or j in masked:
+                run, previous = 0, -1
+                continue
+            if previous >= 0 and any(
+                transcript[k].isalnum() or k in masked for k in range(previous + 1, j)
+            ):
+                run = 0
+            previous = j
+            run += 1
+            if run >= 4:
+                fragments += 1
+                break
+    return Counter(
+        exposed_occurrences=copies,
+        documents_with_exact_residual=int(bool(copies)),
+        documents_with_fragment=int(bool(fragments)),
+        documents_with_residual_signal=int(bool(copies or fragments)),
+    )
+
+
 def score_ocr(source, transcript, entities, detector, per_category=None):
     matched = alignment(source, transcript)
     masked = {
         i for span in merge(detector(transcript)) for i in range(span.start, span.end)
     }
-    totals = Counter()
+    totals = residual_counts(source, transcript, entities, matched, masked)
     for span in entities:
         outcome = field_outcome(source, span, matched, masked)
         totals["gold"] += 1

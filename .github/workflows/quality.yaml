@@ -25,6 +25,8 @@ jobs:
         run: make setup-test
       - name: Lint, test, measure coverage and evaluate B0
         run: make check
+      - name: Test clipboard events
+        run: node --test tests/components/frontend/clipboard.test.mjs
       - name: Publish coverage
         uses: actions/upload-artifact@v7
         with:

@@ -1,6 +1,6 @@
 # Реестр технологий
 
-Для базовой демонстрации достаточно Docker Compose. Интерфейс работает в Streamlit, запрос обрабатывает FastAPI, сканы читает Tesseract, а персональные данные находят правила B0 с контекстом. H1, PP-OCR и vLLM подключаются по отдельности. [Запуск проекта](../README.md) · [Схемы](diagrams/README.md) · [Эксперименты](ML_Design_Doc.md#ocr-regression)
+Для базовой демонстрации достаточно Docker Compose. Интерфейс работает в Streamlit, запрос обрабатывает FastAPI, сканы читает Tesseract, а персональные данные находят правила B0 с контекстом. На Apple Silicon команда `make up` добавляет H1, PP-OCR, Qwen и GLM-OCR, поднимает MLflow, Prometheus и Grafana. Для запуска kind используется отдельный сценарий. [Запуск проекта](../README.md) · [Схемы](diagrams/README.md) · [Эксперименты](ML_Design_Doc.md#ocr-regression)
 
 Версии библиотек приложения указаны по [uv.lock](../uv.lock). Для локального сервера есть отдельный [список зависимостей macOS](../infra/vllm-metal-requirements.txt). Состав окружений задаёт [pyproject.toml](../pyproject.toml). Версии внешних программ относятся к проверенной конфигурации.
 
@@ -26,12 +26,14 @@
 | Tesseract 5.3.0 в Docker и 5.5.3 на Mac | [extract.py](../backend/extract.py) | Основной движок. Режим PSM 3, языки `rus+eng` в Compose и Kubernetes. Английский помогает распознавать адреса почты |
 | RapidOCR 3.10.0 и ONNX Runtime 1.32.0 | [rapid_ocr.py](../backend/rapid_ocr.py) | Альтернативный движок для сравнения на дефектах печати. Отдельный процесс обрабатывает страницу на CPU |
 | PP-OCRv6 Tiny, кириллические веса `97605e1` | [настройка](../compose.ocr.yaml), [версия весов](../versions/ppocr-cyrillic.dvc) | Распознавание строк после выделения областей текста. [Описание моделей и ограничения](ocr-models.md) |
+| MLX-VLM и GLM-OCR-4bit | [Сервер OCR](../infra/glm_server.py), [общий запуск](../infra/full_stack.py) | Четвёртый вариант чтения сканов на Mac. Сервер получает только изображения и не участвует в текстовом review |
 | vLLM Metal и Qwen3.5-4B MLX 4-bit | [compose.llm.yaml](../compose.llm.yaml), [prompts](../backend/prompts), [review.py](../backend/review.py) | [VLM](../backend/vision.py) расшифровывает изображение. Текстовые запросы предлагают исправления и находят остаточные идентификаторы. [Сервер](../infra/serve_vllm_metal.sh) работает на Mac вне Docker |
 
 ## Данные, обучение и эксперименты
 
 | Инструмент | Где используется | Что позволяет проверить |
 |---|---|---|
+| csv и hashlib | [external_ocr.py](../modeling/external_ocr.py), [сравнение](ocr-benchmark.md) | Чтение рукописных эталонов и сверка контрольной суммы выборки перед сравнением трёх движков |
 | PyArrow 21.0.0 и Parquet | [meddies.py](../modeling/meddies.py), [ocr_benchmark.py](../modeling/ocr_benchmark.py) | Чтение Meddies для обучения и ru-ocr-benchmark-hard для оценки OCR. Это разные задачи |
 | TOML, tomllib и JSON | [h1.toml](../configs/experiments/h1.toml), [experiment.py](../modeling/experiment.py) | Конфигурация обучения, разбиение, seed, версия кода и состояние прогона |
 | MLflow 3.18.0 и SQLite | [tracking.py](../modeling/tracking.py), [review.py](../backend/review.py) | Параметры обучения, метрики, версии подсказок и телеметрия LLM. Текст документов исключён из телеметрии |
@@ -46,7 +48,7 @@
 | Docker Desktop, BuildKit и Compose | [compose.yaml](../compose.yaml), [.dockerignore](../.dockerignore) | Два контейнера на базе Python 3.12 slim. На компьютере открыт только порт UI на 127.0.0.1. Дополнительные режимы задаются файлами Compose |
 | kind и kubectl | [kind.yaml](../infra/k8s/kind.yaml), [build.sh](../infra/k8s/build.sh) | Локальный Kubernetes v1.37.0 в Docker. Образы передаются в кластер без внешнего реестра |
 | Deployment, Service, ConfigMap, Secret и PVC | [app.yaml](../infra/k8s/app.yaml), [описание Secret](../infra/k8s/secret.yaml) | Готовность и доступность сервисов. UI получает адрес API. Только API подключает необязательный Secret. Том трассировок создаётся до запуска API |
-| Terraform и провайдер Kubernetes | [main.tf](../infra/terraform/main.tf), [delivery.py](../infra/delivery.py) | Планирование изменений, применение образов и возврат к сохранённой паре версий. Изменение ConfigMap обновляет шаблон пода при применении Terraform |
+| Terraform и провайдер Kubernetes | [main.tf](../infra/terraform/main.tf), [delivery.py](../infra/delivery.py) | Возврат к сохранённым образам и конфигурации приложения. Изменение ConfigMap обновляет шаблон Pod при применении Terraform |
 | prometheus-client 0.26.0, Prometheus 3.5.0, Grafana 12.1.0 | [metrics.py](../backend/metrics.py), [мониторинг](../infra/monitoring/app.yaml) | Длительность и статусы HTTP-запросов, частота OCR, графики и оповещения. Полноту скрытия можно посчитать только на размеченных данных |
 | logging, JSON, X-Request-ID | [correlation.py](../backend/correlation.py), [frontend](../frontend/app.py) | Поиск событий одного запроса в двух сервисах без записи содержимого файла |
 

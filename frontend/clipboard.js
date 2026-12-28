@@ -2,9 +2,18 @@ export default function ({ parentElement, setTriggerValue, data }) {
   const field = parentElement.querySelector("textarea");
   const status = parentElement.querySelector("[role=status]");
 
+  let generation = 0;
   function onPaste(event) {
+    const ticket = ++generation;
+    function reject(message) {
+      if (ticket !== generation) return;
+      status.textContent = message;
+      field.value = "";
+      setTriggerValue("paste", {error: true});
+    }
     const clipboard = event.clipboardData;
-    if (!clipboard) return;
+    event.preventDefault();
+    if (!clipboard) return reject("Нет доступа к буферу обмена.");
     const files = Array.from(clipboard.files);
     if (!files.length) {
       for (const item of clipboard.items) {
@@ -15,14 +24,14 @@ export default function ({ parentElement, setTriggerValue, data }) {
     const image = files.find(file =>
       ["image/png", "image/jpeg"].includes(file.type)
     );
-    event.preventDefault();
     if (image) {
       if (image.size > data.maxBytes) {
-        status.textContent = "Изображение больше 10 МиБ.";
+        reject("Изображение больше 10 МиБ.");
         return;
       }
       const current = new FileReader();
       current.onload = () => {
+        if (ticket !== generation) return;
         setTriggerValue("paste", {
           type: image.type,
           content: current.result.split(",", 2)[1]
@@ -30,15 +39,15 @@ export default function ({ parentElement, setTriggerValue, data }) {
         status.textContent = "Изображение добавлено.";
         field.value = "";
       };
-      current.onerror = () => { status.textContent = "Не удалось прочитать изображение."; };
+      current.onerror = current.onabort = () => reject("Не удалось прочитать изображение.");
       current.readAsDataURL(image);
       return;
     }
     const text = clipboard.getData("text/plain");
     if (!text.trim()) {
-      status.textContent = "Скопируйте текст, PNG или JPEG.";
+      reject("Скопируйте текст, PNG или JPEG.");
     } else if (new TextEncoder().encode(text).length > data.maxBytes) {
-      status.textContent = "Текст слишком большой.";
+      reject("Текст слишком большой.");
     } else {
       setTriggerValue("paste", { type: "text/plain", content: text });
       status.textContent = "Текст добавлен.";
@@ -47,6 +56,7 @@ export default function ({ parentElement, setTriggerValue, data }) {
   }
   field.addEventListener("paste", onPaste);
   return () => {
+    generation++;
     field.removeEventListener("paste", onPaste);
   };
 }

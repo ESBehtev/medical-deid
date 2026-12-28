@@ -3,11 +3,11 @@ sequenceDiagram
     participant FE as Streamlit
     participant API as FastAPI
     participant EX as Извлечение
-    participant L as vLLM
+    participant L as Локальные модели
     U->>FE: Выбрать файл и движок
     FE->>API: POST /api/v1/anonymize с ID запроса
     API->>EX: Проверить и извлечь документ
-    alt Выбран VLM для скана
+    alt Выбрана Qwen или GLM-OCR
         EX->>L: Изображение страницы и инструкция
         L-->>EX: Распознанный текст
     else Скан с другим движком
@@ -20,7 +20,7 @@ sequenceDiagram
     API-->>FE: Оригинал, черновик, предупреждения
     opt Пользователь запрашивает помощь
         FE->>API: Нормализация OCR или поиск пропусков
-        API->>L: Текст и схема ответа
+        API->>L: Qwen · текст и схема ответа
         L-->>API: Предложение
         API->>API: Проверка и запись метрик
         API-->>FE: Допустимые правки или ошибка

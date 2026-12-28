@@ -4,6 +4,7 @@ flowchart TB
     fe -->|"Оригинал"| api["FastAPI · извлечение и маскирование"]
     api -->|"Исходный текст и черновик"| fe
     fe -->|"TXT после проверки"| user
+    api -.->|"Скан по выбору пользователя"| glm["MLX на Mac · GLM-OCR"]
     api --> tess["Tesseract"]
     api -.-> rapid["PP-OCR"]
     api -.->|"Скан или текст по выбору пользователя"| vllm["vLLM на Mac · Qwen3.5"]

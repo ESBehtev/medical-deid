@@ -8,8 +8,8 @@ REQUESTS = Counter("deid_http_requests_total", "HTTP requests", ["route", "statu
 LATENCY = Histogram(
     "deid_http_duration_seconds",
     "HTTP request duration",
-    ["route"],
-    buckets=(0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 30, 60),
+    ["route", "mode"],
+    buckets=(0.01, 0.05, 0.1, 0.5, 1, 2, 3, 5, 10, 30, 60, 90, 120, 150, 180),
 )
 ENTITIES = Counter("deid_entities_total", "Detected entities", ["type"])
 CHARACTERS = Histogram(
@@ -55,4 +55,7 @@ class Metrics:
             await self.app(scope, receive, measured_send)
         finally:
             REQUESTS.labels(route, str(status)).inc()
-            LATENCY.labels(route).observe(time.monotonic() - started)
+            mode = scope.get("state", {}).get("mode")
+            if mode not in {"text", "tesseract", "ppocr", "vlm", "glm"}:
+                mode = "other"
+            LATENCY.labels(route, mode).observe(time.monotonic() - started)

@@ -3,6 +3,7 @@
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 TEST_EXTRAS = --extra api --extra ui --extra ner --extra ocr
 UV ?= $(if $(wildcard artifacts/tooling/uv),./artifacts/tooling/uv,uv)
+export MLFLOW_DISABLE_TELEMETRY = true
 export UV_CACHE_DIR ?= $(CURDIR)/artifacts/tooling/cache
 
 setup:
@@ -89,7 +90,7 @@ prometheus-ui:
 .PHONY: llm-evaluate llm-ui
 LLM_REPORT ?= artifacts/llm/evaluation.json
 llm-evaluate:
-	$(PYTHON) -m modeling.llm_evaluate --output "$(LLM_REPORT)"
+	$(PYTHON) -m modeling.llm_evaluate --strict --output "$(LLM_REPORT)"
 llm-ui:
 	kubectl --kubeconfig $(KUBECONFIG_LOCAL) -n medical-deid port-forward service/llmflow 5002:5000 --address 127.0.0.1
 
@@ -113,3 +114,7 @@ vllm-setup:
 
 vllm-serve:
 	sh infra/serve_vllm_metal.sh
+
+.PHONY: up down
+up down:
+	python3 -u infra/full_stack.py $@

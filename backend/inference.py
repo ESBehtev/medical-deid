@@ -2,13 +2,17 @@
 
 import json
 import os
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from threading import Lock
 from urllib.parse import urlsplit
 
 DEFAULT_MODEL = "qwen3.5-4b-mlx-4bit"
 LOCK = Lock()
 MAX_RESPONSE = 128_000
+
+
+class TruncatedResponse(RuntimeError):
+    """The local model exhausted the response budget before finishing."""
 
 
 def model_name():
@@ -31,6 +35,28 @@ def endpoint():
     ):
         raise ValueError("invalid_local_vllm_url")
     return url.hostname, url.port or 80
+
+
+def model_available():
+    """Probe only the configured local server, without sending a document."""
+    try:
+        conn = HTTPConnection(*endpoint(), timeout=0.6)
+        try:
+            conn.request("GET", "/v1/models")
+            response = conn.getresponse()
+            if response.status != 200:
+                return False
+            raw = response.read(MAX_RESPONSE + 1)
+        finally:
+            conn.close()
+        if len(raw) > MAX_RESPONSE:
+            return False
+        models = json.loads(raw)["data"]
+        return isinstance(models, list) and any(
+            isinstance(item, dict) and item.get("id") == model_name() for item in models
+        )
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
+        return False
 
 
 def chat(messages, *, max_tokens, timeout, schema=None):
@@ -67,6 +93,8 @@ def chat(messages, *, max_tokens, timeout, schema=None):
     try:
         data = json.loads(raw)
         choice = data["choices"][0]
+        if choice["finish_reason"] == "length":
+            raise TruncatedResponse
         text = choice["message"]["content"]
         if (
             choice["finish_reason"] != "stop"

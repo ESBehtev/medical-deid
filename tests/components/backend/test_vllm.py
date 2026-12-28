@@ -36,6 +36,69 @@ def completion(content, reason="stop"):
 
 @patch.dict(os.environ, CONFIG)
 class VllmTests(unittest.TestCase):
+    def test_optional_probe_checks_the_model_without_changing_readiness(self):
+        with (
+            patch("backend.app.has_russian_ocr", return_value=True),
+            patch("backend.inference.HTTPConnection") as factory,
+            TestClient(app) as client,
+        ):
+            response = factory.return_value.getresponse.return_value
+            response.status = 200
+            ready = client.get("/readyz").json()
+            factory.assert_not_called()
+            for model, expected in [
+                (ready["inference_model"], True),
+                ("unknown", False),
+            ]:
+                response.read.return_value = json.dumps(
+                    {"data": [{"id": model}]}
+                ).encode()
+                result = client.get("/readyz?probe_inference=true").json()
+                self.assertEqual(result["inference_available"], expected)
+                self.assertEqual(result["status"], "ready")
+                factory.return_value.request.assert_called_with("GET", "/v1/models")
+            factory.return_value.request.side_effect = ConnectionRefusedError()
+            self.assertFalse(
+                client.get("/readyz?probe_inference=true").json()["inference_available"]
+            )
+
+    def test_glm_is_independent_from_qwen_and_keeps_warnings(self):
+        with (
+            patch.dict(os.environ, {"DEID_GLM_ENABLED": "1", "DEID_LLM_URL": ""}),
+            patch(
+                "backend.vision.glm_request",
+                side_effect=["glm-ocr", "Пациент: Учебнов Павел"],
+            ) as glm,
+            patch("backend.vision.chat") as qwen,
+            TestClient(app) as client,
+        ):
+            self.assertTrue(
+                client.get("/readyz?probe_inference=true").json()["glm_available"]
+            )
+            result = (
+                client.post(
+                    "/api/v1/anonymize?ocr_engine=glm",
+                    files={"file": ("page.png", scan())},
+                )
+                .raise_for_status()
+                .json()
+            )
+            self.assertEqual(result["anonymized_text"], "Пациент: [PERSON]")
+            self.assertIn("vlm_verify_transcription", result["warnings"])
+            self.assertTrue(glm.call_args.args[0].startswith(b"\x89PNG"))
+            qwen.assert_not_called()
+
+    def test_glm_rejects_non_local_target(self):
+        from backend.vision import glm_request
+
+        with (
+            patch.dict(os.environ, {"DEID_GLM_HOST": "example.org"}),
+            patch("backend.vision.HTTPConnection") as factory,
+        ):
+            with self.assertRaises(ValueError):
+                glm_request()
+            factory.assert_not_called()
+
     def test_text_schema_and_usage(self):
         with patch("backend.inference.HTTPConnection") as factory:
             response = factory.return_value.getresponse.return_value
@@ -95,9 +158,25 @@ class VllmTests(unittest.TestCase):
                 chat([], max_tokens=5, timeout=1)
             factory.return_value.request.assert_called_once()
 
-    def test_truncated_or_malformed_response_is_rejected(self):
+    def test_truncation_cannot_pass_as_a_complete_page_or_server_outage(self):
+        with (
+            patch("backend.inference.HTTPConnection") as factory,
+            TestClient(app) as client,
+        ):
+            response = factory.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = completion("незавершённый текст", "length")
+            result = client.post(
+                "/api/v1/anonymize?ocr_engine=vlm", files={"file": ("page.png", scan())}
+            )
+            self.assertEqual(result.status_code, 422)
+            self.assertEqual(result.json()["code"], "vlm_truncated")
+            self.assertNotIn("незавершённый", result.text)
+            self.assertNotIn("anonymized_text", result.json())
+            self.assertFalse(LOCK.locked())
+
+    def test_malformed_response_is_rejected(self):
         for raw in (
-            completion("текст", "length"),
             completion(""),
             b"{}",
             b"x" * 128001,

@@ -89,7 +89,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95,sum by(le)(rate(deid_http_duration_seconds_bucket{route=\"/api/v1/anonymize\"}[5m])))"
+          "expr": "histogram_quantile(0.95,sum by(le,mode)(rate(deid_http_duration_seconds_bucket{route=\"/api/v1/anonymize\"}[5m])))"
         }
       ]
     },

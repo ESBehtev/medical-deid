@@ -5,6 +5,8 @@ services:
         DEID_WITH_NER: "1"
     environment:
       DEID_MODEL: /models/release
+      DEID_RELEASE: ${DEID_RELEASE:?Set DEID_RELEASE to a published version}
+      DEID_REQUIRE_RELEASE: "1"
     volumes:
       - type: bind
         source: ./artifacts/releases/${DEID_RELEASE:?Set DEID_RELEASE to a published version}

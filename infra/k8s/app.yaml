@@ -11,6 +11,7 @@ metadata:
 data:
   DEID_API_URL: http://api:8000
   DEID_MODEL: /models/release
+  DEID_REQUIRE_RELEASE: "1"
   DEID_TESS_LANG: rus+eng
   DEID_PPOCR_MODEL: /models/ppocr.onnx
   DEID_LLM_URL: http://host.docker.internal:18088/v1
@@ -21,6 +22,7 @@ data:
   DEID_LLM_TIMEOUT: '90'
   MLFLOW_TRACKING_URI: sqlite:////llm/tracking.db
   DEID_LLM_ARTIFACTS: /llm/artifacts
+  MLFLOW_DISABLE_TELEMETRY: 'true'
   MLFLOW_DISABLE_AGENT_HINT: '1'
 ---
 apiVersion: v1

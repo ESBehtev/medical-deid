@@ -149,3 +149,86 @@ class FrontendTests(unittest.TestCase):
         with patch("frontend.app.st.session_state", state):
             reset_result()
         self.assertEqual(state, {"source_id": "previous"})
+
+    def test_unavailable_model_keeps_tesseract(self):
+        import httpx
+        from streamlit.testing.v1 import AppTest
+
+        flags = {
+            "vlm_configured": True,
+            "llm_configured": True,
+            "inference_available": False,
+        }
+        with (
+            patch.dict(os.environ, {"DEID_API_URL": "http://offline-test"}),
+            patch("httpx.get", return_value=httpx.Response(200, json=flags)),
+        ):
+            ui = AppTest.from_file(str(Path("frontend/app.py").resolve())).run()
+            self.assertEqual(ui.selectbox[0].options, ["Tesseract"])
+            self.assertTrue(any("недоступна" in item.value for item in ui.caption))
+
+    def test_original_and_vlm_warning_survive_normalization(self):
+        import httpx
+        from streamlit.testing.v1 import AppTest
+
+        features = {
+            "vlm_configured": True,
+            "llm_configured": True,
+            "inference_model": "qwen-3.5",
+            "llm_max_chars": 4000,
+        }
+        first = "Дата рождения:  12.01.2012"
+        second = "Дата рождения: 12.01.2012"
+
+        def mock(url, **kw):
+            req = httpx.Request("POST", url)
+            if url.endswith("/normalize"):
+                return httpx.Response(
+                    200, json={"normalized_text": second}, request=req
+                )
+            initial = kw["files"]["file"][0].endswith("png")
+            return httpx.Response(
+                200,
+                request=req,
+                json={
+                    "model_version": "demo",
+                    "request_id": ("0" if initial else "1") * 32,
+                    "entities": [],
+                    "anonymized_text": "Дата рождения: [BIRTH_DATE]",
+                    "extracted_text": first if initial else second,
+                    "warnings": ["manual_review_required"]
+                    + (
+                        ["ocr_may_miss_text", "vlm_verify_transcription"]
+                        if initial
+                        else []
+                    ),
+                },
+            )
+
+        def click(ui, text):
+            next(b for b in ui.button if b.label.startswith(text)).click().run()
+            assert not ui.exception
+
+        with (
+            patch.dict(os.environ, {"DEID_API_URL": "http://normalize-test"}),
+            patch("httpx.get", return_value=httpx.Response(200, json=features)),
+            patch("httpx.post", side_effect=mock),
+        ):
+            ui = AppTest.from_file(
+                str(Path("frontend/app.py").resolve()), default_timeout=12
+            ).run()
+            ui.selectbox[0].select("vlm").run()
+            ui.file_uploader[0].upload("form.png", b"fixture", "image/png").run()
+            click(ui, "Обезличить")
+            ui.checkbox(key="confirmed").check().run()
+            click(ui, "Предложить нормализацию")
+            click(ui, "Применить нормализацию")
+            assert any("VLM" in item.value for item in ui.warning)
+            assert any(
+                t.label == "Исходный OCR до нормализации"
+                and t.value == first
+                and t.disabled
+                for t in ui.text_area
+            )
+            assert not ui.checkbox(key="confirmed").value
+            assert ui.get("download_button")[0].proto.disabled

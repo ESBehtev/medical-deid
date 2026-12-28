@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import mlflow
 
-from backend.inference import model_name
+from backend.inference import model_available, model_name
 from backend.review import PROMPTS, review
 
 
@@ -17,6 +17,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--output", type=Path, default=Path("artifacts/llm/evaluation.json")
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Require all cases to pass after saving the report",
     )
     args = parser.parse_args()
     source = Path("configs/llm/evaluation.json")
@@ -44,10 +49,18 @@ def main():
                     "usage": result["usage"],
                 }
             )
-        except ValueError:
-            rows.append(
-                {"id": case["id"], "passed": False, "error": "invalid_or_unavailable"}
-            )
+        except ValueError as exc:
+            code = str(exc)
+            if code not in {
+                "review_unavailable",
+                "review_busy",
+                "review_failed",
+                "review_invalid_response",
+            }:
+                code = "review_failed"
+            if code == "review_failed" and not model_available():
+                code = "review_unavailable"
+            rows.append({"id": case["id"], "passed": False, "error": code})
         print(rows[-1], flush=True)
     report = {
         "dataset_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
@@ -67,6 +80,10 @@ def main():
     output = args.output
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")
+    if args.strict and (not rows or report["passed"] != len(rows)):
+        raise SystemExit(
+            f"LLM evaluation failed: {report['passed']}/{len(rows)} passed"
+        )
 
 
 if __name__ == "__main__":

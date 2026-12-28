@@ -70,3 +70,10 @@ class ClinicalRulesTests(unittest.TestCase):
             redact(source, detect_clinical(source, detect)),
             "Ответ направить на [EMAIL]. Глюкоза 5,4.",
         )
+
+    def test_next_column_is_not_part_of_the_name(self):
+        text = "ФИО: Тестов Иван Дата рождения: 12.01.2012"
+        self.assertEqual(
+            redact(text, detect_clinical(text, detect)),
+            "ФИО: [PERSON] Дата рождения: [BIRTH_DATE]",
+        )
